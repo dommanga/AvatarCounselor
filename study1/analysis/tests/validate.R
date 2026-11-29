@@ -133,19 +133,54 @@ before <- list.dirs(priv, recursive = FALSE)
 mk <- run("coding.R", "make", "--export", zipf); cdir <- setdiff(list.dirs(priv, recursive = FALSE), before)
 cx <- list.files(cdir, pattern = "xlsx$", full.names = TRUE)
 cs <- openxlsx::read.xlsx(cx[1])
-check("coding sheet: only coding_id, item, response, code, memo; no participant id or condition anywhere", mk$status == 0 && identical(names(cs), c("coding_id", "item", "response", "code", "memo"))
-      && !any(grepl("^(S1|T1)-\\d+", unlist(cs))) && !any(grepl("reversing|minimizing|direct|stance|modality|text$|voice$", unlist(cs[, c("coding_id", "item", "code", "memo")]))))
+check("coding sheet: only coding_id, item, response, code, memo; no participant id or condition anywhere", mk$status == 0 && identical(names(cs), c("coding_id", "item", "response", "codes", "memo"))
+      && !any(grepl("^(S1|T1)-\\d+", unlist(cs))) && !any(grepl("reversing|minimizing|direct|stance|modality|text$|voice$", unlist(cs[, c("coding_id", "item", "codes", "memo")]))))
+cb_sheet <- openxlsx::read.xlsx(cx[1], sheet = "codebook")
+check("coding workbook has a codebook tab (code, description) for the code list", identical(names(cb_sheet), c("code", "description")) && "codebook" %in% openxlsx::getSheetNames(cx[1]))
 key <- read.csv(file.path(cdir, "coding_key.csv"), stringsAsFactors = FALSE)
 check("the key (coding id -> participant, condition) is only in analysis/private/", all(c("participant_id", "stance", "modality") %in% names(key)) && !any(grepl("private", list.files(root, recursive = TRUE))) && nrow(key) == nrow(cs))
 check("coding sheet order is random (not sorted by id or participant)", !identical(cs$coding_id, sort(cs$coding_id)))
-set.seed(5); codes <- c("a", "b", "c"); cs$code <- sample(codes, nrow(cs), replace = TRUE)
-f1 <- file.path(work, "r1.xlsx"); openxlsx::write.xlsx(cs, f1); cs2 <- cs; flip <- sample(nrow(cs2), 20); cs2$code[flip] <- sample(codes, 20, replace = TRUE); f2 <- file.path(work, "r2.xlsx"); openxlsx::write.xlsx(cs2, f2)
+# two raters, several codes per response (comma separated)
+CODES <- c("praise", "distrust", "detail", "other")
+set.seed(5)
+assign_codes <- function(n) vapply(seq_len(n), function(i) paste(sample(CODES, sample(0:3, 1)), collapse = if (i %% 2) "," else " , "), "")
+cs$codes <- assign_codes(nrow(cs)); cs2 <- cs
+flip <- sample(nrow(cs2), 150); cs2$codes[flip] <- assign_codes(150)
+mkbook <- function(df, f) { wb <- openxlsx::createWorkbook(); openxlsx::addWorksheet(wb, "coding"); openxlsx::writeData(wb, "coding", df); openxlsx::addWorksheet(wb, "codebook"); openxlsx::writeData(wb, "codebook", data.frame(code = CODES, description = "x")); openxlsx::saveWorkbook(wb, f, overwrite = TRUE) }
+f1 <- file.path(work, "r1.xlsx"); f2 <- file.path(work, "r2.xlsx"); mkbook(cs, f1); mkbook(cs2, f2)
 latest_dir <- function(pattern) { d <- list.dirs(file.path(adir, "output"), recursive = FALSE); d <- d[grepl(pattern, basename(d))]; d[which.max(file.mtime(d))] }
 rr <- run("coding.R", "read", "--sheets", paste(f1, f2, sep = ","), "--key", file.path(cdir, "coding_key.csv"))
 cod <- latest_dir("^coding-")
-fq <- read.csv(file.path(cod, "code_frequencies_by_condition.csv")); ag <- read.csv(file.path(cod, "interrater_agreement.csv"))
-check("reading the coded sheets: frequencies by condition add up; agreement between two raters computed", rr$status == 0 && sum(fq$n) == nrow(cs) && "all" %in% ag$item && ag$percent_agreement[ag$item == "all"] > 60,
-      sprintf("agreement %.0f%%, kappa %.2f", ag$percent_agreement[ag$item == "all"], ag$cohens_kappa[ag$item == "all"]))
+inc <- read.csv(file.path(cod, "coding_inclusion_long.csv"), stringsAsFactors = FALSE)
+byc <- read.csv(file.path(cod, "interrater_agreement_by_code.csv")); sm <- read.csv(file.path(cod, "interrater_agreement_summary.csv"))
+fq <- read.csv(file.path(cod, "code_frequencies_by_condition.csv"))
+check("reading: response x code inclusion table (rater x response x code rows), codes split on commas (with or without spaces)", rr$status == 0 && nrow(inc) == 2 * nrow(cs) * length(CODES) && all(inc$included %in% 0:1))
+manual_inc <- function(df, cd) as.integer(vapply(strsplit(df$codes, "\\s*,\\s*"), function(v) cd %in% trimws(v), TRUE))
+kap <- function(a, b) { po <- mean(a == b); pe <- mean(a) * mean(b) + mean(1 - a) * mean(1 - b); (po - pe) / (1 - pe) }
+mk <- vapply(CODES, function(cd) kap(manual_inc(cs, cd), manual_inc(cs2, cd)), 0)
+check("per-code Cohen's kappa of inclusion equals the hand calculation", all(abs(byc$cohens_kappa[match(CODES, byc$code)] - mk) < 1e-9), paste(sprintf("%s=%.3f", CODES, mk), collapse = " "))
+check("summary of agreement over codes (mean, median, min, max, pooled) is reported", all(c("mean_kappa", "median_kappa", "min_kappa", "max_kappa", "pooled_kappa_all_cells", "pooled_pct_agreement") %in% names(sm)) && abs(sm$mean_kappa - mean(mk)) < 1e-9)
+# frequencies: respondents with the code at least once, by condition (rater 1, item OE1 and all items)
+k1 <- read.csv(file.path(cdir, "coding_key.csv"), stringsAsFactors = FALSE); mm <- merge(cs, k1, by = "coding_id")
+mm$has <- manual_inc(mm, "praise")
+oe <- mm[mm$item == "OE1", ]
+fr <- fq[fq$rater == 1 & fq$item == "OE1" & fq$code == "praise" & fq$stance == "direct" & fq$modality == "text", ]
+exp_n <- sum(oe$has[oe$stance == "direct" & oe$modality == "text"]); exp_d <- sum(oe$stance == "direct" & oe$modality == "text")
+allp <- aggregate(has ~ participant_id + stance + modality, mm, max)
+fa <- fq[fq$rater == 1 & fq$item == "all" & fq$code == "praise" & fq$stance == "reversing" & fq$modality == "voice", ]
+check("frequency table: respondents who used the code at least once and their share (item OE1 and all items)", nrow(fr) == 1 && fr$n_with_code == exp_n && fr$n_respondents == exp_d && abs(fr$pct - 100 * exp_n / exp_d) < 1e-9
+      && fa$n_with_code == sum(allp$has[allp$stance == "reversing" & allp$modality == "voice"]) && fa$n_respondents == sum(allp$stance == "reversing" & allp$modality == "voice"))
+
+# Google without a cached sign-in: Korean guidance, xlsx still made, no browser, no crash
+cfgG <- cfg; cfgG$google_email <- "nobody@example.invalid"; cfgGf <- file.path(work, "configG.yml"); yaml::write_yaml(cfgG, cfgGf)
+beforeG <- list.dirs(priv, recursive = FALSE)
+g1 <- run("coding.R", "make", "--export", zipf, "--google", "--config", cfgGf); gdir <- setdiff(list.dirs(priv, recursive = FALSE), beforeG)
+check("--google without a cached token: Korean instructions (gs4_auth in interactive R), xlsx is still written, exit 0", g1$status == 0 && any(grepl("Google 인증 토큰이 없거나 만료", g1$out)) && any(grepl("gs4_auth\\(email", g1$out))
+      && length(list.files(gdir, pattern = "xlsx$")) == 1)
+unlink(gdir, recursive = TRUE)
+g2 <- run("coding.R", "make", "--export", zipf, "--google"); gdir2 <- setdiff(list.dirs(priv, recursive = FALSE), c(beforeG))
+check("--google with an empty google_email says so in Korean and falls back to xlsx", g2$status == 0 && any(grepl("google_email이 비어 있습니다", g2$out)) && length(list.files(gdir2, pattern = "xlsx$")) >= 1)
+unlink(gdir2, recursive = TRUE)
 
 mk2 <- run("coding.R", "star-make", "--export", zipf); sdir <- setdiff(list.dirs(priv, recursive = FALSE), c(before, cdir))
 sx <- openxlsx::read.xlsx(list.files(sdir, pattern = "xlsx$", full.names = TRUE)[1])
@@ -161,6 +196,21 @@ sf <- file.path(work, "star1.xlsx"); openxlsx::write.xlsx(sx, sf, sheetName = "r
 rs <- run("coding.R", "star-read", "--sheets", sf, "--key", file.path(sdir, "star_key.csv"), "--export", zipf)
 sa <- read.csv(file.path(latest_dir("^star-"), "star_agreement.csv"))
 check("STAR agreement: ratings identical to the LLM give weighted kappa = 1 and ICC = 1 for S, TA, R", rs$status == 0 && nrow(sa) == 3 && all(abs(sa$weighted_kappa_quadratic - 1) < 1e-9) && all(abs(sa$icc_agreement_single - 1) < 1e-9))
+
+# ---------- figures: bundled font, Korean and English ----------
+check("the bundled Noto Sans KR font is in analysis/fonts/ with its license", all(file.exists(file.path(adir, "fonts", c("NotoSansKR-Regular.ttf", "NotoSansKR-Bold.ttf", "OFL.txt")))))
+glyph <- run("tests/font_check.R")
+check("Korean glyphs render from the bundled font (different characters give different pixels; not blank boxes)", glyph$status == 0 && any(grepl("FONT-OK", glyph$out)), paste(tail(glyph$out, 1)))
+figs_en <- list.files(file.path(out, "figures"), pattern = "png$", full.names = TRUE)
+cfgK <- cfg; cfgK$figure_language <- "ko"; cfgK$reliability$omega_bootstrap <- 40; cfgKf <- file.path(work, "configK.yml"); yaml::write_yaml(cfgK, cfgKf)
+rootK <- file.path(work, "outK"); dir.create(rootK); rk <- run("run.R", "--export", zipf, "--config", cfgKf, "--out", rootK); outK <- latest(rootK)
+figs_ko <- list.files(file.path(outK, "figures"), pattern = "png$", full.names = TRUE)
+check("figure_language ko: all figures are made again, and differ from the English ones", rk$status == 0 && length(figs_ko) == length(figs_en) && length(figs_en) >= 8
+      && all(vapply(basename(figs_en), function(f) file.size(file.path(outK, "figures", f)) > 5000 && !identical(readBin(file.path(outK, "figures", f), "raw", 1e6), readBin(file.path(out, "figures", f), "raw", 1e6)), TRUE)))
+rel_en <- rd(out, "reliability_multi"); rel_ko <- rd(outK, "reliability_multi")
+check("omega_bootstrap from config.yml is used (500 vs 40 bootstrap samples give different CIs; the point estimates do not change)", all(abs(rel_en$omega - rel_ko$omega) < 1e-12) && any(rel_en$omega_lo != rel_ko$omega_lo))
+check("an unknown figure_language stops the run with a message", { cfgX <- cfg; cfgX$figure_language <- "fr"; yaml::write_yaml(cfgX, file.path(work, "cx.yml")); rx <- run("run.R", "--export", zipf, "--config", file.path(work, "cx.yml"), "--out", file.path(work, "ox")); rx$status != 0 && any(grepl("figure_language", rx$out)) })
+if (nzchar(Sys.getenv("KEEP_FIGS"))) { dir.create(Sys.getenv("KEEP_FIGS"), showWarnings = FALSE); file.copy(figs_en, file.path(Sys.getenv("KEEP_FIGS"), paste0("en_", basename(figs_en)))); file.copy(figs_ko, file.path(Sys.getenv("KEEP_FIGS"), paste0("ko_", basename(figs_ko)))) }
 
 cat(sprintf("\n%d passed, %d failed\n", passed, failed))
 unlink(c(cdir, sdir, sdir2, cod, latest_dir("^star-")), recursive = TRUE)   # the files this test made (private keys and outputs)

@@ -64,11 +64,11 @@ art_table <- function(d, y, outcome) {
 }
 
 # Residual QQ plot of the main models
-qq_figure <- function(models, file) {
-  df <- do.call(rbind, lapply(names(models), function(nm) data.frame(outcome = nm, z = as.numeric(stats::rstandard(models[[nm]])))))
+qq_figure <- function(models, file, cfg) {
+  df <- do.call(rbind, lapply(names(models), function(nm) data.frame(outcome = scale_label(cfg, nm), z = as.numeric(stats::rstandard(models[[nm]])))))
   p <- ggplot2::ggplot(df, ggplot2::aes(sample = z)) + ggplot2::stat_qq(size = 0.8, alpha = 0.6) + ggplot2::stat_qq_line() +
-    ggplot2::facet_wrap(~outcome) + ggplot2::labs(x = "이론 분위수", y = "표준화 잔차") + ggplot2::theme_minimal(base_size = 11)
-  ggplot2::ggsave(file, p, width = 8, height = 6, dpi = 150)
+    ggplot2::facet_wrap(~outcome) + ggplot2::labs(x = fig_text(cfg, "qq_x"), y = fig_text(cfg, "qq_y")) + fig_theme(11)
+  fig_save(p, file, 8, 6)
 }
 
 # All main analyses on one analysed sample d (columns stance, modality, cell, scores). -> list of tables + the fitted models
@@ -101,7 +101,7 @@ run_main_models <- function(d, cfg, out = NULL) {
   slope <- type3_table(sl, cfg, anc$outcome)
   slope <- slope[grepl(":", slope$term) & grepl(anc$covariate, slope$term), ]
 
-  if (!is.null(out)) qq_figure(fits, file.path(out$figures, "qq_residuals.png"))
+  if (!is.null(out)) qq_figure(fits, file.path(out$figures, "qq_residuals.png"), cfg)
   list(fits = fits, type3 = type3, posthoc = post, levene = lev, art = art, slope = slope)
 }
 

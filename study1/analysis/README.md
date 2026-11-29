@@ -22,6 +22,7 @@ analysis/
 ### macOS (Homebrew)
 ```bash
 brew install r cmake            # cmake: 일부 패키지(nloptr)를 컴파일할 때 필요하다
+brew install harfbuzz freetype fribidi libpng libtiff webp jpeg-turbo   # 그림(ragg)용 시스템 라이브러리. 패키지 설치 중 'configuration failed'가 나올 때만 필요
 brew install --cask quarto      # 설치 중 맥 비밀번호를 물을 수 있다 (터미널에서 직접 입력)
 ```
 `brew install --cask quarto`가 비밀번호를 받지 못하면 https://quarto.org/docs/get-started/ 에서 설치 파일(.pkg)을 받아 실행해도 된다.
@@ -99,21 +100,43 @@ zip 안의 `codebook.csv`에서 읽는다 (코드에 문항 번호가 들어 있
 Rscript analysis/coding.R make --export <zip>             # xlsx 파일 (analysis/private/coding-<시각>/)
 Rscript analysis/coding.R make --export <zip> --google    # Google 스프레드시트도 함께 만든다
 ```
-- 코딩용 시트에는 무작위 코딩 ID, 문항, 응답 텍스트, 빈 코드 열, 빈 메모 열만 있다. participant_id, 조건, 피드백 텍스트는 없다.
-  행 순서는 무작위이다. 평정자가 2명이면 (`config.yml`의 `qualitative.raters: 2`) 평정자별 파일이 따로 만들어진다 (코딩 ID는 같고 행 순서만 다르다).
+- 파일 하나에 탭이 둘이다. **coding** 탭: 무작위 코딩 ID, 문항, 응답 텍스트, `codes`(빈 칸), 메모(빈 칸). **codebook** 탭: `code`, `description`.
+  participant_id, 조건, 피드백 텍스트는 어디에도 없다. 행 순서는 무작위이다. 평정자가 2명이면 (`config.yml`의 `qualitative.raters: 2`) 평정자별 파일이
+  따로 만들어진다 (코딩 ID는 같고 행 순서만 다르다).
+- 코딩을 시작하기 전에 **codebook 탭에 코드 목록을 적는다** (미리 정해 두려면 `config.yml`의 `qualitative.codebook`에 목록을 적는다).
+- 한 응답에 코드를 **여러 개** 붙일 수 있다. `codes` 칸에 쉼표로 구분해 적는다 (예: `praise, distrust`). 해당 코드가 없으면 비워 둔다.
 - 키 파일(`coding_key.csv`: 코딩 ID ↔ participant_id, 조건)은 `analysis/private/`에만 저장된다 (git 제외). 스프레드시트로 올리지 않는다.
 - 코딩이 끝나면:
   ```bash
   Rscript analysis/coding.R read --sheets rater1.xlsx,rater2.xlsx --key analysis/private/coding-<시각>/coding_key.csv
   ```
-  (xlsx 대신 Google 스프레드시트 URL도 된다.) 조건별 코드 빈도표와 평정자 간 일치도(일치율, Cohen's kappa)가 `output/coding-<시각>/`에 저장된다.
-  코드 열에는 응답당 코드 하나를 적는다.
+  (xlsx 대신 Google 스프레드시트 URL도 된다.) `output/coding-<시각>/`에 다음이 저장된다.
+  - `coding_inclusion_long.csv`: 응답 × 코드의 포함 여부 (0/1), 평정자별
+  - `code_frequencies_by_condition.csv`: 조건별(stance × modality) 코드 빈도. 그 코드가 **한 번 이상 나온 응답자 수와 비율** (문항별과 `all`=모든 문항)
+  - 평정자가 2명이면 `interrater_agreement_by_code.csv`(코드별 포함 여부의 Cohen's kappa와 일치율)와 `interrater_agreement_summary.csv`(코드 평균·중앙값·최소·최대 kappa, 모든 칸을 합친 kappa)
+  - 코드북에 없는 코드를 쓰면 경고가 나온다 (그 코드도 계산에는 포함된다).
 
-### Google 스프레드시트 최초 인증 (연구자가 직접, 한 번)
-1. `Rscript analysis/coding.R make --export <zip> --google`을 실행하면 브라우저가 열린다.
-2. 연구용 Google 계정을 고르고 "Google Sheets와 Google Drive 파일" 권한을 허용한다.
-3. 터미널로 돌아오면 스프레드시트가 만들어지고 URL이 출력된다. 평정자에게는 스프레드시트의 "공유"에서 직접 공유한다.
-4. 인증 정보는 R의 캐시에 저장되어 다음부터는 묻지 않는다. 문제가 생기면 `--google` 없이 xlsx를 쓴다.
+### Google 스프레드시트 인증 (연구자가 직접, 한 번)
+`--google`은 터미널에서 질문하지 않는다. 미리 대화형 R에서 로그인해 두면 저장된 토큰을 쓴다.
+1. `analysis/config.yml`의 `google_email`에 쓸 구글 계정 이메일을 적는다.
+2. 터미널에서 analysis 폴더로 가서 R을 실행한다: `cd analysis` → `R`
+3. R 안에서 실행하고, 브라우저가 열리면 계정을 고른 뒤 **Google Sheets 권한 체크박스를 체크**하고 계속한다:
+   ```r
+   googlesheets4::gs4_auth(email = "연구용계정@gmail.com")
+   ```
+4. 시트를 **특정 Drive 폴더(공유 드라이브 포함)** 에 만들려면 `config.yml`의 `google_folder_id`에 폴더 주소(`.../folders/<여기>`)의 ID를 적고, R에서 한 번 더 실행해
+   **Drive 권한 체크박스도 체크**한다:
+   ```r
+   googledrive::drive_auth(email = "연구용계정@gmail.com")
+   ```
+5. `q()`로 R을 끝낸다. 이제 아래를 실행해 확인한다.
+   ```bash
+   Rscript analysis/coding.R make --export analysis/sim/out/sim.zip --google
+   ```
+- `google_folder_id`가 비어 있으면 인증한 계정의 "내 드라이브"에 만든다. 값이 있으면 만든 뒤 그 폴더로 옮긴다. 폴더에 접근할 수 없거나 옮기지 못하면
+  원인을 한국어로 알려 주고 시트는 내 드라이브에 남긴다.
+- 토큰이 없거나 만료되었으면 위 절차를 안내하는 한국어 메시지를 출력하고 xlsx만 만든다 (프로그램은 멈추지 않는다).
+  평정자에게는 스프레드시트의 "공유"에서 직접 공유한다.
 
 ## 5. STAR 일치도
 
@@ -125,7 +148,16 @@ Rscript analysis/coding.R star-read --sheets rater1.xlsx[,rater2.xlsx] --key ana
 평정 ID ↔ participant_id 대응표는 `analysis/private/`에만 있다. 요소별(S, TA, R) 가중 kappa(quadratic)와 ICC로 사람–LLM 일치도를
 계산하고, 평정자가 2명이면 사람–사람 일치도도 계산한다 (`output/star-<시각>/star_agreement.csv`).
 
-## 6. 검증
+## 6. 설정에서 자주 바꾸는 것
+
+| 항목 | 위치 | 설명 |
+|---|---|---|
+| 제외 기준 | `exclusions` | 켬/끔, 탭 이탈 임계값 |
+| 그림 언어 | `figure_language` | `en`(기본) / `ko` |
+| ω 신뢰구간 bootstrap | `reliability.omega_bootstrap` | 기본 500, 최종 분석 시 2000 권장 (느려진다) |
+| Google | `google_email`, `google_folder_id` | 위 인증 절차 참고 |
+
+## 7. 검증
 
 ```bash
 Rscript analysis/tests/validate.R
@@ -134,12 +166,14 @@ Rscript analysis/tests/validate.R
 제외 기준 검토 보고서에 결과 변수가 없는지, 정성 코딩 파일에 조건 정보가 없는지를 확인한다.
 (가짜 데이터 생성기가 실제 export 형식을 따르는지는 `npm run test:unit`이 확인한다.)
 
-## 7. 분석 내용 요약
+## 8. 분석 내용 요약
 
 - 점수: 문항 평균. 역코딩은 codebook의 reverse=true 문항만(`범위 최솟값 + 최댓값 − x`). 주의 점검(AT) 문항은 점수에서 제외.
 - 모형: sum-to-zero 대비, Type III. partial η²와 95% 신뢰구간, 검정력 .80으로 탐지 가능한 최소 효과크기(f, partial η²).
   PS ~ stance × modality, SA_post ~ stance × modality + SA_pre (ANCOVA, 기울기 동질성 진단).
   보조 측정 5개는 한 묶음으로 Holm 보정 (효과 stance / modality / 상호작용마다 다섯 결과 변수에 걸쳐).
 - 사후 비교: emmeans, stance 쌍별 (전체와 modality별), Holm 보정.
+- 그림: 모든 그림은 `analysis/fonts/`의 Noto Sans KR(Regular·Bold, OFL 라이선스; Google Fonts의 변동 폭 글꼴에서 굵기 400/700을 뽑은 파일)로 그려서 컴퓨터의 시스템 글꼴과 무관하게 같은 결과가 나온다.
+  `config.yml`의 `figure_language: en | ko`로 축 이름·범례·캡션·척도 이름의 언어를 고른다 (기본 en, 보고서 본문은 항상 한국어).
 - 진단·민감도: QQ 그림, Levene, HC3 강건 검정, ART(PS와 보조 측정만), 제외 기준 비교표, 주차별 기술표.
 - 탐색적: SMI 동기별 조절 효과, 행동 지표. 문항 단위 분석과 주차 공변량 모형은 하지 않는다.

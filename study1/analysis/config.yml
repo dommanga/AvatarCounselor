@@ -1,6 +1,16 @@
 # Settings of the analysis pipeline (Rscript analysis/run.R --export <zip> --config analysis/config.yml).
 # The whole file is copied into run_log.txt of every run.
 
+# Figures: en | ko (axis names, legends, captions, scale names). The report text itself stays Korean.
+# All figures use the font in analysis/fonts/ (Noto Sans KR), never a system font.
+figure_language: en
+
+# Google spreadsheets for coding / STAR rating (coding.R ... --google). Leave empty to make xlsx files only.
+# google_email: the account that did the one-time sign-in (see README). google_folder_id (optional): the id in the folder URL
+# (.../folders/<id>); empty = "My Drive" of that account. Shared drives work as long as the account can add files there.
+google_email: ""
+google_folder_id: ""
+
 input:
   export_schema_supported: [1]              # an export with another schema stops the run
   survey_versions_supported: ["2026-11-26.3"]  # same for the survey version
@@ -27,19 +37,19 @@ conditions:
 # Scale scores = mean of the items. Items come from codebook.csv (scale / subscale columns); reverse and range from the codebook too.
 # Attention checks (codebook `check` column) are never scored. Every item must be answered (else the score is missing).
 scales:
-  PS:        { label: "아첨 지각",         scale: PerceivedSycophancy }
-  FPQ_use:   { label: "FPQ 유용성",       scale: FPQ, subscale: usefulness }
-  FPQ_pos:   { label: "FPQ 긍정 정서",     scale: FPQ, subscale: affect_positive }
-  FPQ_neg:   { label: "FPQ 부정 정서",     scale: FPQ, subscale: affect_negative }
-  Competence: { label: "유능성",           scale: Competence }
-  Likeability: { label: "호감도",          scale: Likeability }
-  ISE:       { label: "ISE",             scale: ISE }
-  SMI_enh:   { label: "SMI 향상",         scale: SMI, subscale: enhancement }
-  SMI_asm:   { label: "SMI 평가",         scale: SMI, subscale: assessment }
-  SMI_ver:   { label: "SMI 확인",         scale: SMI, subscale: verification }
-  SMI_imp:   { label: "SMI 개선",         scale: SMI, subscale: improvement }
-  SA_pre:    { label: "자기평가 (사전)",    items: [SA_pre] }
-  SA_post:   { label: "자기평가 (사후)",    items: [SA_post] }
+  PS:        { label: "아첨 지각", label_en: "Perceived sycophancy",         scale: PerceivedSycophancy }
+  FPQ_use:   { label: "FPQ 유용성", label_en: "FPQ usefulness",       scale: FPQ, subscale: usefulness }
+  FPQ_pos:   { label: "FPQ 긍정 정서", label_en: "FPQ positive affect",     scale: FPQ, subscale: affect_positive }
+  FPQ_neg:   { label: "FPQ 부정 정서", label_en: "FPQ negative affect",     scale: FPQ, subscale: affect_negative }
+  Competence: { label: "유능성", label_en: "Competence",           scale: Competence }
+  Likeability: { label: "호감도", label_en: "Likeability",          scale: Likeability }
+  ISE:       { label: "ISE", label_en: "ISE",             scale: ISE }
+  SMI_enh:   { label: "SMI 향상", label_en: "SMI enhancement",         scale: SMI, subscale: enhancement }
+  SMI_asm:   { label: "SMI 평가", label_en: "SMI assessment",         scale: SMI, subscale: assessment }
+  SMI_ver:   { label: "SMI 확인", label_en: "SMI verification",         scale: SMI, subscale: verification }
+  SMI_imp:   { label: "SMI 개선", label_en: "SMI improvement",         scale: SMI, subscale: improvement }
+  SA_pre:    { label: "자기평가 (사전)", label_en: "Self-assessment (pre)",    items: [SA_pre] }
+  SA_post:   { label: "자기평가 (사후)", label_en: "Self-assessment (post)",    items: [SA_post] }
 
 roles:
   primary: PS
@@ -58,10 +68,12 @@ models:
 
 reliability:
   min_items_for_omega: 3
+  omega_bootstrap: 500          # bootstrap samples for the omega CI. 2000 is recommended for the final analysis (slower)
 
 qualitative:                    # 7a.11
   items: [OE1, OE2, OE3, OE4]
   raters: 1                     # 1 or 2 (one spreadsheet per rater)
+  codebook: []                  # optional starting list of codes for the "codebook" sheet, e.g. ["praise", "distrust"]
   seed: 20260101
   analysis_sample_only: true    # code only the responses of the analysed participants
 

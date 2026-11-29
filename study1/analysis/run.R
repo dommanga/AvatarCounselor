@@ -16,6 +16,7 @@ review <- flag("review-exclusions")
 suppressPackageStartupMessages({ library(dplyr); library(ggplot2) })
 for (f in list.files(file.path(script_dir, "R"), pattern = "\\.R$", full.names = TRUE)) source(f)
 
+options(study1.fonts = file.path(script_dir, "fonts"))
 options(contrasts = c("contr.sum", "contr.poly"))   # sum-to-zero contrasts everywhere (Type III tests)
 cfg <- yaml::read_yaml(config_path)
 out <- make_out(opt("out", file.path(script_dir, "output")))

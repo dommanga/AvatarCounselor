@@ -17,6 +17,7 @@ background_wide <- function(responses_long, ids) {
 }
 
 run_pipeline <- function(zip_path, cfg, out) {
+  register_fonts(); fig_lang(cfg)
   inp <- load_inputs(zip_path, cfg)
   s <- inp$t$sessions
   behavior <- behavior_from_events(inp$t$events, inp$t$feedback_timing)
@@ -33,7 +34,7 @@ run_pipeline <- function(zip_path, cfg, out) {
   if (nrow(d) < 12) stop("only ", nrow(d), " participants are left after the exclusions: too few to analyse")
   emp <- table(d$cell); if (any(emp < 2)) stop("a cell has fewer than 2 participants: ", paste(names(emp)[emp < 2], collapse = ", "))
 
-  rel <- reliability_tables(sc$items, sc$reversed[match(d$participant_id, sc$reversed$participant_id), ], cfg)
+  rel <- reliability_tables(sc$items, sc$reversed[match(d$participant_id, sc$reversed$participant_id), ], cfg, B = cfg$reliability$omega_bootstrap %||% 500)
   vars_desc <- unlist(cfg$roles$outcomes_for_figures)
   desc <- cell_descriptives(d, vars_desc, cfg)
   for (v in vars_desc) outcome_figure(d, v, cfg, file.path(out$figures, paste0("cells_", v, ".png")))
@@ -68,6 +69,7 @@ run_pipeline <- function(zip_path, cfg, out) {
 
 # Review of the exclusion criteria: process variables and cell sizes only. Survey answers are never read (responses_long / answers are not loaded).
 run_review <- function(zip_path, cfg, out) {
+  register_fonts(); fig_lang(cfg)
   inp <- load_inputs(zip_path, cfg, files = c("sessions.csv", "events.csv", "feedback_timing.csv"))
   s <- inp$t$sessions
   behavior <- behavior_from_events(inp$t$events, inp$t$feedback_timing)
@@ -89,9 +91,9 @@ run_review <- function(zip_path, cfg, out) {
   hid <- hid[!is.na(hid$hidden_s), , drop = FALSE]
   thr <- cfg$exclusions$tab_hidden_feedback$threshold_seconds
   p <- ggplot2::ggplot(hid, ggplot2::aes(x = hidden_s)) + ggplot2::geom_histogram(bins = 30, fill = "grey60", colour = "white") +
-    ggplot2::geom_vline(xintercept = thr, linetype = 2) + ggplot2::labs(x = "피드백 화면에서 탭이 가려진 누적 시간 (초)", y = "참가자 수", caption = paste0("점선: 현재 임계값 ", thr, "초")) +
-    ggplot2::theme_minimal(base_size = 12)
-  ggplot2::ggsave(file.path(out$figures, "tab_hidden_hist.png"), p, width = 6.5, height = 4, dpi = 150)
+    ggplot2::geom_vline(xintercept = thr, linetype = 2) + ggplot2::labs(x = fig_text(cfg, "hid_x"), y = fig_text(cfg, "hid_y"), caption = sprintf(fig_text(cfg, "hid_caption"), thr)) +
+    fig_theme()
+  fig_save(p, file.path(out$figures, "tab_hidden_hist.png"), 6.5, 4)
   hidq <- data.frame(statistic = c("n", "median", "p90", "max", paste0("n >= ", thr, " s")),
                      value = c(nrow(hid), stats::median(hid$hidden_s), stats::quantile(hid$hidden_s, .9, names = FALSE), max(hid$hidden_s), sum(hid$hidden_s >= thr)))
 

@@ -21,7 +21,8 @@ if (cmd == "make") {
 } else if (cmd == "star-make") {
   r <- make_star_files(opt("export"), cfg, private, google); cat("answers:", r$n, "\nfiles:\n"); print(r$files); cat("key (keep private):", r$key, "\n")
 } else if (cmd == "read") {
-  r <- read_coding_files(strsplit(opt("sheets"), ",")[[1]], opt("key"), file.path(script_dir, "output", paste0("coding-", stamp))); print(r$freq); if (!is.null(r$agreement)) print(r$agreement)
+  r <- read_coding_files(strsplit(opt("sheets"), ",")[[1]], opt("key"), file.path(script_dir, "output", paste0("coding-", stamp)), cfg)
+  print(r$summary); print(utils::head(r$freq, 20)); if (!is.null(r$agreement)) { print(r$agreement$summary); print(r$agreement$by_code) }
 } else if (cmd == "star-read") {
-  print(read_star_files(strsplit(opt("sheets"), ",")[[1]], opt("key"), opt("export"), file.path(script_dir, "output", paste0("star-", stamp))))
+  print(read_star_files(strsplit(opt("sheets"), ",")[[1]], opt("key"), opt("export"), file.path(script_dir, "output", paste0("star-", stamp)), cfg))
 } else stop("usage: coding.R make | read | star-make | star-read (see the header of this file)")

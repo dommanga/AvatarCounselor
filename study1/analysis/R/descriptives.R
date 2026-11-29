@@ -27,17 +27,16 @@ cell_descriptives <- function(d, vars, cfg) {
 }
 
 outcome_figure <- function(d, v, cfg, file) {
-  lab <- cfg$scales[[v]]$label %||% v
+  lab <- scale_label(cfg, v)
   summ <- cell_descriptives(d, v, cfg)
   pd <- ggplot2::position_dodge(width = 0.6)
   p <- ggplot2::ggplot(d, ggplot2::aes(x = stance, y = .data[[v]], colour = modality)) +
     ggplot2::geom_point(position = ggplot2::position_jitterdodge(jitter.width = 0.12, dodge.width = 0.6, seed = 1), alpha = 0.35, size = 1.2) +
     ggplot2::geom_pointrange(data = summ, ggplot2::aes(y = mean, ymin = ci_lo, ymax = ci_hi, group = modality), position = pd, colour = "black", size = 0.5) +
     ggplot2::geom_point(data = summ, ggplot2::aes(y = mean), position = pd, size = 2.4) +
-    ggplot2::labs(x = "stance", y = lab, colour = "modality", caption = "검은 선: 셀 평균과 95% 신뢰구간, 점: 개별 점수") +
-    ggplot2::theme_minimal(base_size = 12)
-  ggplot2::ggsave(file, p, width = 6.5, height = 4.2, dpi = 150)
-  invisible(file)
+    ggplot2::labs(x = fig_text(cfg, "stance"), y = lab, colour = fig_text(cfg, "modality"), caption = fig_text(cfg, "caption_cells")) +
+    fig_theme()
+  fig_save(p, file, 6.5, 4.2)
 }
 
 cramers_v <- function(x, g) {

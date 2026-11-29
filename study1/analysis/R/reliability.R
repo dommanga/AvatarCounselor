@@ -24,7 +24,7 @@ omega_ci <- function(m, level, B = 500, seed = 1) {
   list(omega = est, lo = unname(q[1]), hi = unname(q[2]))
 }
 
-reliability_tables <- function(items, rev_wide, cfg, B = 500) {
+reliability_tables <- function(items, rev_wide, cfg, B = cfg$reliability$omega_bootstrap %||% 500) {
   level <- cfg$models$ci_level
   multi <- list(); itemtot <- list(); pairs <- list()
   for (nm in names(items)) {

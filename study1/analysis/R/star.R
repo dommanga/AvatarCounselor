@@ -17,9 +17,9 @@ make_star_files <- function(zip_path, cfg, private_dir, google = FALSE, stamp = 
     set.seed(cfg$star$seed + k)
     o <- sample(n)
     sheet <- data.frame(rating_id = rid[o], transcript = pick$transcript[o], S = NA_integer_, TA = NA_integer_, R = NA_integer_, memo = "", stringsAsFactors = FALSE)
-    f <- write_xlsx_sheet(sheet, file.path(dir, sprintf("star_rater%d.xlsx", k)), sheet = "rating", widths = c(12, 90, 6, 6, 6, 40), dropdown_cols = 3:5, dropdown_values = 1:5)
-    url <- if (google) write_google_sheet(transform(sheet, S = "", TA = "", R = ""), sprintf("Study1 STAR rater%d %s", k, stamp), sheet = "rating", dropdown_cols = 3:5, dropdown_values = as.character(1:5)) else NA_character_
-    made[[k]] <- data.frame(rater = k, xlsx = f, google_url = url)
+    f <- write_xlsx_book(list(rating = sheet), file.path(dir, sprintf("star_rater%d.xlsx", k)), widths = list(rating = c(12, 90, 6, 6, 6, 40)), dropdown = list(sheet = "rating", cols = 3:5, values = 1:5))
+    g <- if (google) write_google_sheet(list(rating = transform(sheet, S = "", TA = "", R = "")), sprintf("Study1 STAR rater%d %s", k, stamp), cfg, dropdown = list(sheet = "rating", cols = 3:5, values = as.character(1:5))) else list(url = NA_character_, moved = NA)
+    made[[k]] <- data.frame(rater = k, xlsx = f, google_url = g$url, in_folder = g$moved)
   }
   m <- do.call(rbind, made); utils::write.csv(m, file.path(dir, "files.csv"), row.names = FALSE)
   list(dir = dir, key = file.path(dir, "star_key.csv"), files = m, n = n)
@@ -40,12 +40,12 @@ agree_row <- function(x, y, label, element) {
              pearson_r = if (length(x) > 2) stats::cor(x, y) else NA_real_)
 }
 
-read_star_files <- function(sources, key_path, zip_path, out_dir) {
+read_star_files <- function(sources, key_path, zip_path, out_dir, cfg = NULL) {
   key <- utils::read.csv(key_path, stringsAsFactors = FALSE, colClasses = "character", fileEncoding = "UTF-8")
   a <- read_export(zip_path, "answers.csv")$answers
   llm <- llm_star_scores(a[a$question_id == "q2" & a$status == "done", ])
   hum <- lapply(seq_along(sources), function(k) {
-    s <- read_sheet_any(sources[k], "rating"); s <- s[, c("rating_id", "S", "TA", "R")]
+    s <- read_sheet_any(sources[k], "rating", cfg); s <- s[, c("rating_id", "S", "TA", "R")]
     for (e in c("S", "TA", "R")) s[[e]] <- suppressWarnings(as.numeric(s[[e]]))
     merge(s, key, by = "rating_id")
   })
