@@ -20,6 +20,7 @@
     "test:safety": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.test scripts/test-safety.js",
     "test:unit": "node scripts/test-unit.js",
     "test:data": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file=.env.test scripts/test-data.js",
+    "test:retry": "node scripts/test-retry.js",
     "test:flow": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file=.env.test scripts/test-flow.js",
     "purge-audio": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/purge-audio.js",
     "purge-withdrawn": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/purge-withdrawn.js",

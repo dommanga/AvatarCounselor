@@ -33,7 +33,7 @@ import {
 } from "../../lib/lifecycle.js";
 import { QUESTIONS, LAST_QUESTION, QUESTION_SEQUENCE } from "../../src/questions.js";
 import { COPY } from "../../src/copy.js";
-import { normalizeForTts, synthesize, withRetries, mp3DurationSeconds } from "../../lib/tts.js";
+import { normalizeForTts, synthesize, withTtsRetries, mp3DurationSeconds } from "../../lib/tts.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -373,7 +373,7 @@ async function makeVoice(s, rowId, question_id, text) {
   const r = await synthesize(spoken);
   const pathname = `${blobPrefix()}/${s.id}/${question_id}/feedback.mp3`;
   const { put } = await import("@vercel/blob");
-  await withRetries(() => put(pathname, r.audio, { access: "private", contentType: "audio/mpeg", allowOverwrite: true }));
+  await withTtsRetries(() => put(pathname, r.audio, { access: "private", contentType: "audio/mpeg", allowOverwrite: true }));
   const totalMs = Math.round(performance.now() - t0); // every TTS attempt + storing the file
   await db()`
     INSERT INTO feedback_audio (answer_id, session_id, question_id, text_original, text_tts, rules, pathname, chars, audio_seconds,

@@ -37,6 +37,10 @@ export function requireTestDb() {
   const role = dbRole();
   if (role !== "test") fail(`refusing: tests run only on the Neon test branch (${roles.test}); DATABASE_URL points at ${dbEndpoint()} (${role}). Use npm run test:* so that .env.test is loaded.`);
   if (!/^test(\/|$)/.test(process.env.BLOB_PREFIX || "")) fail("refusing: BLOB_PREFIX must be test/ for tests (set in .env.test).");
+  // the Blob store must be the test store too (a token reaches the whole store, whatever the prefix)
+  const tokenStore = /^vercel_blob_rw_([A-Za-z0-9]+)_/.exec(process.env.BLOB_READ_WRITE_TOKEN || "")?.[1];
+  const stores = [tokenStore && `store_${tokenStore}`, process.env.BLOB_STORE_ID].filter(Boolean);
+  if (roles.test_blob_store && stores.some((s) => s !== roles.test_blob_store)) fail(`refusing: the Blob credentials point at ${stores.join(", ")}, not the test store (${roles.test_blob_store}).`);
 }
 
 // Destructive scripts (db:reset, gen-slots, purge execute): dev / test need --host <endpoint>, the main branch needs --prod

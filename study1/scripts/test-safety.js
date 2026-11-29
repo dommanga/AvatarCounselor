@@ -36,6 +36,10 @@ if (roles.test) {
   check("tests refuse on the test branch when BLOB_PREFIX is not test/", refused(r, /BLOB_PREFIX/));
   const d = run("test-survey.js", [], { DATABASE_URL: url(roles.dev), BLOB_PREFIX: "test" });
   check("the refusal on dev names the test branch", refused(d, /Neon test branch/));
+  const prodBlob = run("test-survey.js", [], { DATABASE_URL: url(roles.test), BLOB_PREFIX: "test", BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_bEtyR784h4I72esp_fakefake" });
+  check("tests refuse a Blob token of another store (the production store)", refused(prodBlob, /not the test store/));
+  const okBlob = run("test-survey.js", [], { DATABASE_URL: url(roles.test), BLOB_PREFIX: "test", BLOB_READ_WRITE_TOKEN: `vercel_blob_rw_${(roles.test_blob_store || "").replace("store_", "")}_fakefake` });
+  check("a token of the test store passes the guard (it fails later, on the unreachable database)", !/refusing/.test(okBlob.out));
 } else {
   console.log("SKIP  BLOB_PREFIX and message checks (no test branch registered in scripts/db-roles.json)");
   skipped++;

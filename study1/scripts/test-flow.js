@@ -22,14 +22,14 @@ requireTestDb();
 // Everything the OpenAI client sends (it is created on the first LLM call, so it picks up this wrapper), and every
 // ElevenLabs request. TTS requests can be made to fail: ttsFail = how many of the next ones, ttsFailAll = all.
 const sentToLLM = [], sentToTTS = [];
-let ttsFail = 0, ttsFailAll = false;
+let ttsFail = 0, ttsFailAll = false, ttsStatus = 500, ttsRetryAfter = null; // status of the simulated failures (500 outage / 429 rate limit)
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u.includes("api.openai.com")) sentToLLM.push(typeof init?.body === "string" ? init.body : "");
   if (u.includes("api.elevenlabs.io")) {
     sentToTTS.push(typeof init?.body === "string" ? init.body : "");
-    if (ttsFailAll || ttsFail > 0) { if (ttsFail > 0) ttsFail--; return new Response("simulated outage", { status: 500 }); }
+    if (ttsFailAll || ttsFail > 0) { if (ttsFail > 0) ttsFail--; return new Response("simulated outage", { status: ttsStatus, headers: ttsRetryAfter ? { "retry-after": ttsRetryAfter } : {} }); }
   }
   return realFetch(url, init);
 };
@@ -370,6 +370,28 @@ try {
       s3.return_reason === "locked" && s3.exposed === false && sentToTTS.length - t3 === 3 && a3.status === "error" && a3.error.startsWith("tts:")
       && (await sql`SELECT count(*)::int AS n FROM feedback_audio WHERE session_id = ${v3.s.id}`)[0].n === 0);
     check("... and reopening the link shows the error screen", (await tab(v3.s).claim()).screen === "locked_error");
+
+    // V3b: rate limit (429, with Retry-After) twice: waited for and retried; then 429 every time: the same tts_error rule
+    ttsStatus = 429; ttsRetryAfter = "1";
+    const v3b = await started("TF-V3B", { modality: "voice" });
+    ttsFail = 2;
+    const t3b = sentToTTS.length, w3b = Date.now();
+    await v3b.T.say(1, GOOD_ANSWER);
+    const f3b = await v3b.T.waitFeedback();
+    const [fa3b] = await sql`SELECT attempts FROM feedback_audio WHERE session_id = ${v3b.s.id}`;
+    check("voice: 429 twice (Retry-After 1 s) is waited for and retried, then it works",
+      f3b.state === "done" && fa3b?.attempts === 3 && sentToTTS.length - t3b === 3 && Date.now() - w3b > 2000, `${Date.now() - w3b} ms`);
+    const v3c = await started("TF-V3C", { modality: "voice" });
+    ttsFailAll = true;
+    const t3c = sentToTTS.length;
+    await v3c.T.say(1, GOOD_ANSWER);
+    const f3c = await v3c.T.waitFeedback();
+    ttsFailAll = false; ttsStatus = 500; ttsRetryAfter = null;
+    const [s3c] = await sql`SELECT status, lock_reason FROM sessions WHERE id = ${v3c.s.id}`;
+    const [a3c] = await sql`SELECT status, error FROM answers WHERE session_id = ${v3c.s.id}`;
+    check("voice: 429 on every attempt -> 3 attempts, then the usual rule: locked (tts_error), failure recorded",
+      f3c.code === 410 && f3c.screen === "locked_error" && s3c.status === "locked" && s3c.lock_reason === "tts_error" && sentToTTS.length - t3c === 3 && a3c.status === "error" && /429/.test(a3c.error),
+      JSON.stringify({ code: f3c.code, screen: f3c.screen, status: s3c.status, lock: s3c.lock_reason, tts: sentToTTS.length - t3c, ans: a3c.status, err: String(a3c.error).slice(0, 80) }));
 
     // V4: the function died during the TTS: the text exists, only the audio is made again
     const v4 = await started("TF-V4", { modality: "voice" });

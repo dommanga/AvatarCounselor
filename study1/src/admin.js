@@ -107,7 +107,7 @@ function show(view) {
   state.view = view;
   for (const v of ["participants", "issue", "cells", "stt", "purge", "export", "audit"]) $(`v-${v}`).classList.toggle("hidden", v !== view);
   for (const a of document.querySelectorAll("nav.side a")) a.classList.toggle("active", a.dataset.view === view);
-  if (view !== "participants") closePanel();
+  closePanel(); // a detail panel never stays open across menu entries (its audio stops with it)
   refresh();
 }
 window.addEventListener("hashchange", () => show(location.hash.slice(1) || "participants"));
@@ -258,6 +258,7 @@ function timeline(d) {
 }
 
 function renderPanel(d) {
+  stopAllAudio();
   const s = d.session, a = d.actions;
   const showCond = state.filter.cond;
   const t = d.timing;
@@ -301,13 +302,25 @@ async function openPanel(id, { keepScroll = false } = {}) {
   state.selected = id;
   const scroll = $("panel").scrollTop;
   try { state.detail = await api("GET", `participant?id=${id}`); } catch (e) { if (!e.silent) closePanel(); return; }
+  if (state.selected !== id) return; // another row was chosen (or the panel closed) while this one loaded
   renderPanel(state.detail);
   $("panel").classList.add("open");
   if (keepScroll) $("panel").scrollTop = scroll;
   for (const tr of $("ptable").querySelectorAll("tr.row")) tr.classList.toggle("sel", tr.dataset.id === id);
 }
+// Audio of the voice check: stop and rewind everything in the panel (closing, another session, another menu entry).
+function stopAllAudio() {
+  for (const a of $("panel").querySelectorAll("audio")) { a.pause(); a.currentTime = 0; }
+}
+// one recording at a time: starting one stops the others
+$("panel").addEventListener("play", (e) => {
+  if (e.target.tagName !== "AUDIO") return;
+  for (const a of $("panel").querySelectorAll("audio")) if (a !== e.target) a.pause();
+}, true);
+
 function closePanel() {
-  state.selected = null; state.detail = null;
+  stopAllAudio();
+  state.selected = null; state.detail = null; sttState.sel = null;
   $("panel").classList.remove("open");
   for (const tr of $("ptable").querySelectorAll("tr.row.sel")) tr.classList.remove("sel");
 }
@@ -469,9 +482,11 @@ for (const id of ["sttTest", "sttJudged"]) $(id).addEventListener("change", () =
 $("sttTable").addEventListener("click", (e) => { const tr = e.target.closest("tr.row"); if (tr) openStt(tr.dataset.id); });
 
 async function openStt(id) {
+  stopAllAudio(); // the previous session's recording stops at once, before the new one loads
   sttState.sel = id;
   let d;
   try { d = await api("GET", `stt_session?id=${id}`); } catch (e) { if (!e.silent) closePanel(); return; }
+  if (sttState.sel !== id) return; // another session was chosen (or the panel closed) while this one loaded
   const s = d.session;
   const finalOf = (qid) => d.answers.filter((a) => a.question_id === qid && a.status === "done").at(-1);
   $("panel").innerHTML = `

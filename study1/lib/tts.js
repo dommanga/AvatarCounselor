@@ -4,6 +4,9 @@
 // text before and after are stored with the audio (feedback_audio).
 
 import { TTS } from "./config.js";
+import { withRetries, httpError } from "./retry.js";
+
+export { withRetries };
 
 // ---------- text ----------
 // Rules (version TTS.textRulesVersion). The Stage 2 corpus output (18 samples) triggered none of them.
@@ -58,18 +61,9 @@ export const LANGUAGE_CODE_MODELS = new Set(["eleven_flash_v2_5", "eleven_turbo_
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Runs fn up to 1 + retries times. -> { value, attempts }   (throws the last error)
-export async function withRetries(fn, { retries = TTS.retries, delays = TTS.retryDelaysMs } = {}) {
-  let last, attempt = 0;
-  while (attempt <= retries) {
-    attempt++;
-    try { return { value: await fn(attempt), attempts: attempt }; } catch (e) {
-      last = e;
-      if (e.noRetry || attempt > retries) break;
-      await sleep(delays[Math.min(attempt - 1, delays.length - 1)]);
-    }
-  }
-  throw Object.assign(last instanceof Error ? last : new Error(String(last)), { attempts: attempt });
+// Retries (exponential backoff, Retry-After honoured): lib/retry.js. 429 / 5xx / timeouts are retried, other 4xx are not.
+export async function withTtsRetries(fn, { retries = TTS.retries } = {}) {
+  return withRetries(fn, { retries, delays: TTS.retryDelaysMs, retryAfterCapMs: TTS.retryAfterCapMs });
 }
 
 async function requestOnce(text, { modelId, voiceSettings, voiceId, outputFormat, languageCode }) {
@@ -86,7 +80,7 @@ async function requestOnce(text, { modelId, voiceSettings, voiceId, outputFormat
       headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
       body: JSON.stringify(body),
     });
-    if (!r.ok) throw new Error(`ElevenLabs HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    if (!r.ok) throw httpError(`ElevenLabs HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`, r.status, r.headers);
     const audio = Buffer.from(await r.arrayBuffer());
     if (!audio.length) throw new Error("ElevenLabs returned an empty body");
     return { audio, latency_ms: Math.round(performance.now() - t0), request_id: r.headers.get("request-id") };
@@ -104,7 +98,7 @@ export async function synthesize(text, opts = {}) {
     outputFormat: TTS.outputFormat, languageCode: TTS.languageCode,
   };
   const t0 = performance.now();
-  const { value, attempts } = await withRetries((n) => requestOnce(text, cfg), { retries: opts.retries ?? TTS.retries });
+  const { value, attempts } = await withTtsRetries((n) => requestOnce(text, cfg), { retries: opts.retries ?? TTS.retries });
   return {
     ...value, total_ms: Math.round(performance.now() - t0), attempts,
     model_id: cfg.modelId, voice_id: cfg.voiceId, voice_settings: cfg.voiceSettings, output_format: cfg.outputFormat,

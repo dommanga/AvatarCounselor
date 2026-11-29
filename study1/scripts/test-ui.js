@@ -422,7 +422,8 @@ try {
     await pa.waitFor(`[...document.querySelectorAll("#atable tbody tr")].every((tr) => tr.children[3].textContent === "UIA-P1") && document.querySelectorAll("#atable tbody tr").length >= 2`, 10000, "filtered audit");
     check("admin: audit view filters by participant, newest first, shows the reason", await pa.ev(`document.querySelector("#atable tbody tr td:nth-child(3)").textContent === "resumed" && /UI 테스트/.test(document.querySelector("#atable tbody tr").textContent)`));
     // voice check
-    await sql`INSERT INTO audio_chunks (session_id, question_id, attempt, seq, pathname, bytes, mime) VALUES (${P1.s.id}, 'q2', 1, 0, ${`test/${P1.s.id}/q2/a1/0.webm`}, 1234, 'audio/webm')`;
+    await sql`INSERT INTO audio_chunks (session_id, question_id, attempt, seq, pathname, bytes, mime) VALUES (${P1.s.id}, 'q2', 1, 0, ${`test/${P1.s.id}/q2/a1/0.webm`}, 1234, 'audio/webm'),
+      (${P1.s.id}, 'q2', 2, 0, ${`test/${P1.s.id}/q2/a2/0.webm`}, 1234, 'audio/webm'), (${X1.s.id}, 'q2', 1, 0, ${`test/${X1.s.id}/q2/a1/0.webm`}, 1234, 'audio/webm')`;
     await sql`INSERT INTO answers (session_id, question_id, attempt, transcript, status) VALUES (${P1.s.id}, 'q2', 3, '테스트 전사 문장입니다', 'done')`;
     await sql`INSERT INTO answer_segments (session_id, question_id, attempt, seq, text) VALUES (${P1.s.id}, 'q2', 1, 0, '구간 하나')`;
     await pa.ev(`location.hash = "#stt"`);
@@ -431,14 +432,42 @@ try {
     await pa.waitFor(`document.querySelector("#panel header strong")?.textContent === "UIA-P1" && !!document.getElementById("sttSave")`, 10000, "voice check panel");
     check("voice check: audio player, STT restart count and confirmed segments in the panel", await pa.ev(`!!document.querySelector('#panel audio[src*="stt_audio"]') && /STT 재시작/.test(document.getElementById("panel").textContent) && /구간 하나/.test(document.getElementById("panel").textContent)`));
     check("voice check: the three verdict options with the temporary definitions", await pa.ev(`[...document.querySelectorAll('input[name=sttq]')].map((r) => r.value).join() === "none,minor,severe" && /의미는 유지/.test(document.getElementById("sttOpts").textContent) && /핵심 내용이 빠지거나/.test(document.getElementById("sttOpts").textContent)`));
+    // playback stops: one at a time, on close, on selecting another session, on leaving the menu entry
+    const wav = (() => { const n = 8000 * 10, b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+      b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+      for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 8) * 8000), 44 + i * 2); return `data:audio/wav;base64,${b.toString("base64")}`; })();
+    const prime = () => pa.ev(`(() => { window.__aud = [...document.querySelectorAll("#panel audio")]; for (const el of window.__aud) { el.src = ${JSON.stringify(wav)}; el.loop = true; } return window.__aud.length; })()`);
+    const playAt = async (i) => { await pa.ev(`window.__aud[${i}].play()`); await pa.waitFor(`window.__aud[${i}].currentTime > 0.25 && !window.__aud[${i}].paused`, 8000, `audio ${i} playing`); };
+    const allStopped = () => pa.ev(`window.__aud.every((a) => a.paused && a.currentTime === 0)`);
+    const openRow = async (pid) => {
+      await pa.ev(`[...document.querySelectorAll("#sttTable tr.row")].find((tr) => tr.textContent.includes("${pid}")).click()`);
+      await pa.waitFor(`document.querySelector("#panel header strong")?.textContent === "${pid}" && !!document.getElementById("sttSave")`, 10000, `panel of ${pid}`);
+    };
+    check("voice check: two recordings (attempt 1 and 2) are offered", (await prime()) === 2);
+    await playAt(0); await playAt(1);
+    check("voice check: playing one recording stops the other (one at a time)", await pa.ev(`window.__aud[0].paused && !window.__aud[1].paused`));
+    await pa.click("pClose");
+    check("voice check: closing the panel stops the audio and rewinds it", await allStopped() && !(await pa.ev(`document.getElementById("panel").classList.contains("open")`)));
+    await openRow("UIA-P1"); await prime(); await playAt(0);
+    await openRow("UIA-X1");
+    check("voice check: selecting another session stops the audio and rewinds it", await allStopped() && !(await pa.ev(`window.__aud.some((a) => a.isConnected)`)));
+    await openRow("UIA-P1"); await prime(); await playAt(1);
+    await pa.ev(`location.hash = "#cells"`);
+    await pa.waitFor(pa.screen("v-cells"), 5000, "cells view");
+    check("voice check: going to another menu entry stops the audio, rewinds it and closes the panel", await allStopped() && !(await pa.ev(`document.getElementById("panel").classList.contains("open")`)));
+    await pa.ev(`location.hash = "#stt"`);
+    await pa.waitFor(`[...document.querySelectorAll("#sttTable tr.row")].some((tr) => tr.textContent.includes("UIA-P1"))`, 10000, "voice check list again");
+    await openRow("UIA-P1");
     await pa.click("sttSave");
     check("voice check: saving without a verdict is refused", await pa.ev(`document.getElementById("sttMsg").textContent.length > 0`) && (await sql`SELECT stt_quality FROM sessions WHERE id = ${P1.s.id}`)[0].stt_quality === null);
     await pa.ev(`document.querySelector('input[name=sttq][value=minor]').click()`);
     await setVal("sttNote", "UI 테스트 메모");
     await pa.click("sttSave");
-    await pa.waitFor(`document.getElementById("sttMsg").textContent === "저장됨"`, 10000, "verdict saved");
+    await pa.waitFor(`document.getElementById("sttMsg").textContent === "저장됨"`, 10000, "verdict saved").catch(async (e) => {
+      throw new Error(`${e.message}; message shown: "${await pa.ev(`document.getElementById("sttMsg").textContent`)}"`);
+    });
     const [jq] = await sql`SELECT stt_quality, stt_note, stt_judged_at FROM sessions WHERE id = ${P1.s.id}`;
-    check("voice check: verdict saved (quality, note, time) and the audio stays", jq.stt_quality === "minor" && jq.stt_note === "UI 테스트 메모" && jq.stt_judged_at && (await sql`SELECT count(*)::int AS n FROM audio_chunks WHERE session_id = ${P1.s.id} AND purged_at IS NULL`)[0].n === 1);
+    check("voice check: verdict saved (quality, note, time) and the audio stays", jq.stt_quality === "minor" && jq.stt_note === "UI 테스트 메모" && jq.stt_judged_at && (await sql`SELECT count(*)::int AS n FROM audio_chunks WHERE session_id = ${P1.s.id} AND purged_at IS NULL`)[0].n === 2); // both attempts' recordings
     check("voice check: judged session leaves the list", await pa.ev(`![...document.querySelectorAll("#sttTable tr.row")].some((tr) => tr.textContent.includes("UIA-P1"))`));
     await pa.ev(`(() => { const c = document.getElementById("sttJudged"); c.checked = true; c.dispatchEvent(new Event("change")); })()`);
     await pa.waitFor(`[...document.querySelectorAll("#sttTable tr.row")].some((tr) => tr.textContent.includes("UIA-P1") && tr.textContent.includes("경미"))`, 10000, "judged shown with the toggle");

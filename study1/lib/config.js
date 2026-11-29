@@ -36,10 +36,14 @@ export const TTS = {
   languageCode: "ko", // sent only to the models that accept a language code (see LANGUAGE_CODE_MODELS in lib/tts.js)
   voiceSettings: { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.0 },
   retries: 2,                  // after the first attempt; a TTS (or storage) failure after these locks the session
-  retryDelaysMs: [500, 1500],
+  retryDelaysMs: [500, 1500], // exponential: waits before retry 1 and 2 (a Retry-After header can lengthen them, up to retryAfterCapMs)
+  retryAfterCapMs: 3000,
   requestTimeoutMs: 15_000,   // x 3 attempts + Stage 1/2 must fit the function's 60 s (vercel.json); a longer hang is picked up by the stale-row restart
   textRulesVersion: "tts-text-v1",
 };
+
+// OpenAI (Stage 1 / Stage 2). The SDK's own retries are off: lib/retry.js retries 429 / 5xx / timeouts with the same backoff as TTS.
+export const LLM = { retries: 2, retryDelaysMs: [500, 1500], retryAfterCapMs: 3000, requestTimeoutMs: 20_000 };
 
 // Tests may override a few timing values in the running process; the app itself never sets this.
 export const TEST_OVERRIDES = {};
