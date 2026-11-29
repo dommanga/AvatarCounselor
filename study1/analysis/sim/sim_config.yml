@@ -1,0 +1,27 @@
+# Fake data for the analysis pipeline: an export zip in the real format (EXPORT_SCHEMA 1) with effects of known size.
+seed: 20260301
+n_per_cell: 30            # completed, valid, non-test participants per stance x modality cell
+extra:                    # sessions that the default filters of the pipeline must remove
+  incomplete: 8
+  invalid: 6              # completed, but an attention check was wrong (valid = false)
+  test: 4
+rates:                    # flags among the completed sessions (the exclusion criteria act on these)
+  stt_severe_given_voice: 0.06
+  stt_minor_given_voice: 0.10
+  answer_short: 0.05
+  answer_truncated: 0.04
+  resumed: 0.07
+  tab_hidden_over_60s: 0.05
+batches: [W1, W2, W3]
+
+# Outcomes: latent scale score = base + stance effect + modality effect + interaction + noise (sd). Effects sum to zero over their levels,
+# so the true marginal contrasts are differences of the listed numbers. SA_post depends on SA_pre (slope).
+outcomes:
+  PS:          { base: 4.5, sd: 1.4, stance: { direct: -0.7, minimizing: 0.0, reversing: 0.7 }, modality: { text: 0.0, voice: 0.0 }, interaction: 0.0 }
+  SA_post:     { intercept: 2.5, slope_pre: 0.5, sd: 1.2, stance: { direct: -0.5, minimizing: 0.1, reversing: 0.4 }, modality: { text: 0.0, voice: 0.0 }, interaction: 0.0 }
+  FPQ_use:     { base: 5.5, sd: 1.5, stance: { direct: 0.4, minimizing: -0.1, reversing: -0.3 }, modality: { text: 0.0, voice: 0.0 }, interaction: 0.0 }
+  FPQ_pos:     { base: 5.0, sd: 1.6, stance: { direct: -0.5, minimizing: 0.2, reversing: 0.3 }, modality: { text: 0.2, voice: -0.2 }, interaction: 0.0 }
+  FPQ_neg:     { base: 3.0, sd: 1.6, stance: { direct: 0.0, minimizing: 0.0, reversing: 0.0 }, modality: { text: 0.0, voice: 0.0 }, interaction: 0.0 }
+  Competence:  { base: 4.6, sd: 0.8, stance: { direct: 0.3, minimizing: 0.0, reversing: -0.3 }, modality: { text: 0.0, voice: 0.0 }, interaction: 0.0 }
+  Likeability: { base: 3.5, sd: 0.6, stance: { direct: 0.0, minimizing: 0.0, reversing: 0.0 }, modality: { text: 0.0, voice: 0.0 }, interaction: 0.0 }
+item_noise_sd: 0.7        # item-level noise around the latent scale score (sets reliability)

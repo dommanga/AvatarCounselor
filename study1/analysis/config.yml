@@ -1,0 +1,71 @@
+# Settings of the analysis pipeline (Rscript analysis/run.R --export <zip> --config analysis/config.yml).
+# The whole file is copied into run_log.txt of every run.
+
+input:
+  export_schema_supported: [1]              # an export with another schema stops the run
+  survey_versions_supported: ["2026-11-26.3"]  # same for the survey version
+
+# Who is in the analysis. Always: completed, valid (attention checks), not a test session.
+inclusion:
+  require_completed: true
+  require_valid: true
+  exclude_test: true
+
+# Exclusion criteria (applied in this order in the flow chart). threshold_seconds: hidden-tab time on the feedback screen
+# (next_clicked.hidden_ms); a session is flagged when it is at least this long.
+exclusions:
+  stt_severe:          { enabled: true,  label: "음성 인식 오류 '심각' (음성 확인)" }
+  answer_short:        { enabled: true,  label: "짧은 답변" }
+  answer_truncated:    { enabled: false, label: "중단 후 제출된 답변" }
+  resumed:             { enabled: false, label: "재접속" }
+  tab_hidden_feedback: { enabled: false, label: "피드백 화면에서 탭 숨김 누적", threshold_seconds: 60 }
+
+conditions:
+  stance_levels: [direct, minimizing, reversing]
+  modality_levels: [text, voice]
+
+# Scale scores = mean of the items. Items come from codebook.csv (scale / subscale columns); reverse and range from the codebook too.
+# Attention checks (codebook `check` column) are never scored. Every item must be answered (else the score is missing).
+scales:
+  PS:        { label: "아첨 지각",         scale: PerceivedSycophancy }
+  FPQ_use:   { label: "FPQ 유용성",       scale: FPQ, subscale: usefulness }
+  FPQ_pos:   { label: "FPQ 긍정 정서",     scale: FPQ, subscale: affect_positive }
+  FPQ_neg:   { label: "FPQ 부정 정서",     scale: FPQ, subscale: affect_negative }
+  Competence: { label: "유능성",           scale: Competence }
+  Likeability: { label: "호감도",          scale: Likeability }
+  ISE:       { label: "ISE",             scale: ISE }
+  SMI_enh:   { label: "SMI 향상",         scale: SMI, subscale: enhancement }
+  SMI_asm:   { label: "SMI 평가",         scale: SMI, subscale: assessment }
+  SMI_ver:   { label: "SMI 확인",         scale: SMI, subscale: verification }
+  SMI_imp:   { label: "SMI 개선",         scale: SMI, subscale: improvement }
+  SA_pre:    { label: "자기평가 (사전)",    items: [SA_pre] }
+  SA_post:   { label: "자기평가 (사후)",    items: [SA_post] }
+
+roles:
+  primary: PS
+  ancova: { outcome: SA_post, covariate: SA_pre }
+  auxiliary: [FPQ_use, FPQ_pos, FPQ_neg, Competence, Likeability]
+  background: [D1, D2, D3, E1, E2, AI1, AI2]
+  background_scores: [ISE, SMI_enh, SMI_asm, SMI_ver, SMI_imp]
+  motives: [SMI_enh, SMI_asm, SMI_ver, SMI_imp]
+  outcomes_for_figures: [PS, SA_post, FPQ_use, FPQ_pos, FPQ_neg, Competence, Likeability]
+
+models:
+  alpha: 0.05
+  ci_level: 0.95
+  power: 0.80
+  holm_family: "auxiliary outcomes (5), within each effect"
+
+reliability:
+  min_items_for_omega: 3
+
+qualitative:                    # 7a.11
+  items: [OE1, OE2, OE3, OE4]
+  raters: 1                     # 1 or 2 (one spreadsheet per rater)
+  seed: 20260101
+  analysis_sample_only: true    # code only the responses of the analysed participants
+
+star:                           # 7a.12
+  n_answers: 36
+  seed: 20260102
+  raters: 1

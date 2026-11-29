@@ -1,0 +1,64 @@
+---
+title: "제외 기준 검토 (결과 변수 없음)"
+lang: ko
+format:
+  html:
+    embed-resources: true
+    toc: true
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+  message: false
+params:
+  results: ""
+---
+
+```{r}
+source("report_helpers.R")
+res <- readRDS(params$results)
+cfg <- res$cfg
+```
+
+이 문서는 제외 기준에 쓰이는 과정 변수와 셀별 인원만 담는다. 설문 점수와 답변 내용은 읽지 않았다.
+
+- 내보내기: export_schema `r res$manifest$export_schema`, 내보낸 시각 `r res$manifest$exported_at`
+- 기본 포함 조건(완료, valid, 테스트 아님)을 충족한 세션: **`r res$n_eligible`명**
+
+## 셀별 인원
+
+```{r}
+tab(res$cellN, 0)
+```
+
+## 제외 기준별 빈도
+
+```{r}
+tab(res$freq, 1, "기본 포함 조건을 충족한 세션 중 해당 인원")
+```
+
+```{r}
+tab(res$cellFlag, 0, "셀별 해당 인원")
+```
+
+```{r}
+tab(res$flow$sequential, 0, "순차 적용 (현재 config.yml의 켬/끔)")
+```
+
+```{r}
+tab(res$flow$pairs, 0, "기준 쌍별 중복 인원")
+```
+
+## 음성 확인(STT) 판정 분포
+
+```{r}
+tab(res$stt, 0)
+```
+
+## 피드백 화면 탭 이탈 시간
+
+![](figures/tab_hidden_hist.png){width=70%}
+
+```{r}
+tab(res$hidq, 1)
+```

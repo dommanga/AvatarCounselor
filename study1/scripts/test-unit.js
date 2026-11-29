@@ -29,6 +29,11 @@ check("export has the files the analysis expects", ["sessions.csv", "responses_l
 check("sessions.csv columns carry the required fields", ["participant_id", "batch_id", "stance", "modality", "valid", "stt_quality", "llm_model", "stage1_sha256", "stage2_sha256", "tts_model_id", "commit_sha",
   "resumed", "retry_used", "answer_short", "answer_truncated", "lock_reason", "destroy_pending"].every((c) => EXPORT_COLUMNS["sessions.csv"].includes(c)));
 
+// the analysis simulator builds exports from this file: it must follow the real export columns
+const simCols = JSON.parse(fs.readFileSync(new URL("../analysis/sim/export_schema_1_columns.json", import.meta.url), "utf8"));
+check("analysis/sim columns file equals the export columns (EXPORT_SCHEMA " + EXPORT_SCHEMA + ")", simCols.export_schema === EXPORT_SCHEMA && JSON.stringify(simCols.files) === JSON.stringify(EXPORT_COLUMNS),
+  "regenerate analysis/sim/export_schema_1_columns.json when the export changes");
+
 // personal-looking fields
 for (const k of ["phone", "name", "email", "student_id", "contact", "연락처", "이름", "address", "birth_date"]) check(`personal field refused: ${k}`, personalKey({ [k]: "x" }) === k);
 check("nested personal field refused", personalKey({ a: { b: [{ c: 1 }, { Phone_Number: "x" }] } }) === "Phone_Number" || personalKey({ a: { Phone_Number: "x" } }) === "Phone_Number");

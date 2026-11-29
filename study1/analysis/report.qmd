@@ -1,0 +1,182 @@
+---
+title: "Study 1 분석 보고서"
+lang: ko
+format:
+  html:
+    embed-resources: true
+    toc: true
+    toc-depth: 2
+    theme: cosmo
+    code-fold: false
+execute:
+  echo: false
+  warning: false
+  message: false
+params:
+  results: ""
+---
+
+```{r}
+source("report_helpers.R")
+res <- readRDS(params$results)
+cfg <- res$cfg
+lab <- res$scales
+```
+
+## 1. 입력과 설정
+
+- 내보내기: export_schema `r res$manifest$export_schema`, 설문 버전 `r paste(unlist(res$manifest$survey_versions), collapse = ", ")`, 내보낸 시각 `r res$manifest$exported_at`
+- 분석 대상: **`r res$n`명** (셀별 인원은 아래 표). 실행 환경과 설정 전문은 `run_log.txt`에 있다.
+
+```{r}
+tab(res$cellN, 0, "셀별 분석 인원")
+```
+
+## 2. 제외 흐름
+
+```{r}
+tab(res$flow$sequential, 0, "순차 적용 (config.yml의 순서)")
+```
+
+```{r}
+tab(res$flow$overlap, 0, "기준별 해당 인원 (기본 포함 조건을 충족한 세션 기준, 켬/끔과 관계없이)")
+```
+
+```{r}
+tab(res$flow$pairs, 0, "기준 쌍별 중복 인원")
+```
+
+둘 이상의 기준에 해당한 세션: **`r res$flow$multi`명**.
+
+## 3. 신뢰도
+
+```{r}
+if (!is.null(res$rel$multi)) tab(res$rel$multi[, setdiff(names(res$rel$multi), "scale")], 2, "3문항 이상 척도: Cronbach's α와 McDonald's ω(total) (95% 신뢰구간)")
+```
+
+```{r}
+if (!is.null(res$rel$item_total)) tab(res$rel$item_total, 2, "문항–총점 상관 (수정된 값)")
+```
+
+```{r}
+if (!is.null(res$rel$pairs)) tab(res$rel$pairs[, setdiff(names(res$rel$pairs), "scale")], 2, "2문항 척도 (SMI 동기): 문항 간 상관, Spearman-Brown 계수, α")
+```
+
+## 4. 표본 기술과 무작위 배정 확인
+
+p값 대신 표준화된 차이를 본다 (연속형: 집단 쌍 중 가장 큰 |d|, 범주형: Cramér's V).
+
+```{r}
+tab(res$samp$effects, 2, "배경 변수와 사전 점수의 셀 간 차이")
+```
+
+```{r}
+tab(res$samp$continuous, 2, "연속형·점수형 변수 (셀별 평균과 SD)")
+```
+
+```{r}
+tab(res$samp$categorical, 1, "범주형 변수 (셀별 빈도와 비율 %)")
+```
+
+## 5. 기술통계
+
+```{r}
+d <- res$desc
+d$ci <- sprintf("[%.2f, %.2f]", d$ci_lo, d$ci_hi)
+tab(d[, c("label", "stance", "modality", "n", "mean", "sd", "ci")], 2, "셀별 평균, SD, n, 95% 신뢰구간")
+```
+
+```{r}
+#| results: asis
+for (v in res$figures) cat(sprintf("\n![%s](figures/cells_%s.png){width=70%%}\n", lab[[v]], v))
+```
+
+## 6. 주요 모형
+
+모든 모형은 sum-to-zero 대비, Type III 검정이다. partial η²는 95% 신뢰구간과 함께 표시한다. "최소 탐지"는 이 표본 크기에서
+검정력 .80, α = `r cfg$models$alpha`로 탐지할 수 있는 최소 효과크기이다.
+
+```{r}
+t3 <- res$models$type3
+cols <- c("outcome", "term", "df", "df_resid", "F", "p", "eta2p", "eta2p_lo", "eta2p_hi", "min_detectable_f", "min_detectable_eta2p", "n")
+t3$p <- pfmt(t3$p)
+tab(t3[t3$family %in% c("primary"), cols], 3, "아첨 지각: PS ~ stance × modality")
+```
+
+```{r}
+tab(t3[t3$family == "ancova", cols], 3, "자기평가 ANCOVA: SA_post ~ stance × modality + SA_pre")
+```
+
+```{r}
+x <- res$models$slope; x$p <- pfmt(x$p)
+tab(x[, c("outcome", "term", "df", "df_resid", "F", "p", "eta2p")], 3, "진단: 기울기 동질성 (SA_pre × stance)")
+```
+
+보조 측정 다섯 개는 하나의 묶음이다. Holm 보정은 효과(stance, modality, stance:modality)마다 다섯 결과 변수에 걸쳐 적용했다.
+
+```{r}
+a <- t3[t3$family == "auxiliary", ]; a$p_holm <- pfmt(a$p_holm); a$p <- pfmt(a$p)
+tab(a[, c(cols[1:6], "p_holm", "eta2p", "eta2p_lo", "eta2p_hi", "min_detectable_f", "min_detectable_eta2p")], 3, "보조 측정: 이원 모형")
+```
+
+### 사후 비교 (stance 쌍별, Holm 보정)
+
+```{r}
+ph <- res$models$posthoc; ph$p_holm <- pfmt(ph$p_holm)
+tab(ph, 3, "신뢰구간은 Holm 보정 전 값")
+```
+
+## 7. 진단과 민감도 분석
+
+```{r}
+lv <- res$models$levene; lv$p <- pfmt(lv$p)
+tab(lv, 3, "등분산 검정 (Levene, 6개 셀)")
+```
+
+잔차 QQ 그림: `figures/qq_residuals.png`
+
+![](figures/qq_residuals.png){width=80%}
+
+```{r}
+h <- t3[, c("outcome", "term", "F", "p", "F_hc3", "p_hc3")]; h$p <- pfmt(h$p); h$p_hc3 <- pfmt(h$p_hc3)
+tab(h, 3, "일반 F검정과 HC3 강건 표준오차 검정 (자기평가 ANCOVA도 HC3로 점검)")
+```
+
+```{r}
+ar <- res$models$art; ar$p_art <- pfmt(ar$p_art)
+tab(ar, 3, "ART 비모수 분석 (아첨 지각과 보조 측정만; 연속형 공변량이 있는 자기평가 ANCOVA에는 적용하지 않음)")
+```
+
+### 제외 기준 비교
+
+```{r}
+cp <- res$comp; cp$p <- pfmt(cp$p)
+tab(cp[, c("scenario", "outcome", "term", "n", "F", "p", "eta2p")], 3, "기준을 켰을 때와 껐을 때 (아첨 지각, 자기평가 ANCOVA)")
+```
+
+### 주차(batch)별 기술표 (모형에 넣지 않음, 이상 징후 확인용)
+
+```{r}
+tab(res$batch$cells, 0, "주차별 셀 인원")
+```
+
+```{r}
+tab(res$batch$means, 2, "주차별 결과 변수 평균")
+```
+
+## 8. 탐색적 분석
+
+이 절의 분석은 **탐색적**이다. 다중비교 보정을 하지 않았고, 확증 검정으로 해석하지 않는다.
+
+```{r}
+mo <- res$mod$tests; mo$p <- pfmt(mo$p)
+tab(mo[grepl(":", mo$term), ], 3, "SMI 동기별 조절 효과: stance × 동기(평균 중심화)의 상호작용")
+```
+
+```{r}
+tab(res$mod$slopes, 3, "stance별 동기 기울기")
+```
+
+```{r}
+tab(res$beh, 2, "행동 지표 (셀별): 피드백 화면 체류시간(text), 다시 듣기 횟수(voice), 답변 제출부터 피드백 공개까지의 시간")
+```

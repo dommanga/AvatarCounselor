@@ -2,3 +2,6 @@
 .env*
 purge-plans/
 exports/
+analysis/private/
+analysis/output/
+analysis/sim/out/

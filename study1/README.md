@@ -94,6 +94,10 @@ completions / target, in progress, returned slots before/after exposure, refill 
   personal-looking fields (phone, name, email, ...) are refused; 30 calls/min, 5 wrong secrets per IP per 10 min; audit actor `api`.
   No purge, resume or condition routes exist there.
 
+## Analysis (R)
+`analysis/` holds the R pipeline (export zip -> cleaning, scores, reliability, models, sensitivity, HTML report), a fake-data generator,
+the qualitative-coding and STAR-agreement spreadsheet tools and their validation. Start with [analysis/README.md](analysis/README.md).
+
 ## Scripts (read `DATABASE_URL` from `.env`)
     npm run db:init                                   # apply lib/schema.sql (idempotent)
     npm run db:reset -- --host <neon endpoint id>     # DROP everything + re-apply (archive first!); main branch: --prod + typed count
