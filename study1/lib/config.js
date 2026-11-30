@@ -30,8 +30,8 @@ export const OE_MIN_CHARS = 5;                // open-ended survey answers: mini
 export const TTS = {
   voiceId: "nbrxrAz3eYm9NgojrmFK",
   voiceName: "Min-joon",
-  modelId: "eleven_v4_turbo",
-  modelConfirmed: true,
+  modelId: "eleven_multilingual_v2", // the researcher picks this after listening to the samples (npm run voice-eval)
+  modelConfirmed: false,
   outputFormat: "mp3_44100_128",
   languageCode: "ko", // sent only to the models that accept a language code (see LANGUAGE_CODE_MODELS in lib/tts.js)
   voiceSettings: { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.0 },

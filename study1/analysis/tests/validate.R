@@ -172,7 +172,8 @@ check("frequency table: respondents who used the code at least once and their sh
       && fa$n_with_code == sum(allp$has[allp$stance == "reversing" & allp$modality == "voice"]) && fa$n_respondents == sum(allp$stance == "reversing" & allp$modality == "voice"))
 
 # Google without a cached sign-in: Korean guidance, xlsx still made, no browser, no crash
-cfgG <- cfg; cfgG$google_email <- "nobody@example.invalid"; cfgGf <- file.path(work, "configG.yml"); yaml::write_yaml(cfgG, cfgGf)
+# the tests never touch the researcher's real Google account: config.yml may hold their email and folder, so every Google case sets its own values
+cfgG <- cfg; cfgG$google_email <- "nobody@example.invalid"; cfgG$google_folder_id <- ""; cfgGf <- file.path(work, "configG.yml"); yaml::write_yaml(cfgG, cfgGf)
 beforeG <- list.dirs(priv, recursive = FALSE)
 g1 <- run("coding.R", "make", "--export", zipf, "--google", "--config", cfgGf); gdir <- setdiff(list.dirs(priv, recursive = FALSE), beforeG)
 check("--google without a cached token: Korean instructions (gs4_auth in interactive R), xlsx is still written, exit 0", g1$status == 0 && any(grepl("Google 인증 토큰이 없거나 만료", g1$out)) && any(grepl("gs4_auth\\(email", g1$out))
@@ -184,7 +185,8 @@ gF <- run("coding.R", "make", "--export", zipf, "--google", "--config", cfgFf); 
 check("--google with google_folder_id and no token: only the Drive sign-in is explained (drive_auth, no gs4_auth), xlsx is written", gF$status == 0 && any(grepl("Google Drive 인증 토큰이 없거나 만료", gF$out)) && any(grepl("drive_auth\\(email", gF$out))
       && !any(grepl("gs4_auth\\(email", gF$out)) && length(list.files(gdirF, pattern = "xlsx$")) == 1)
 unlink(gdirF, recursive = TRUE)
-g2 <- run("coding.R", "make", "--export", zipf, "--google"); gdir2 <- setdiff(list.dirs(priv, recursive = FALSE), c(beforeG))
+cfgE <- cfg; cfgE$google_email <- ""; cfgE$google_folder_id <- ""; cfgEf <- file.path(work, "configE.yml"); yaml::write_yaml(cfgE, cfgEf)
+g2 <- run("coding.R", "make", "--export", zipf, "--google", "--config", cfgEf); gdir2 <- setdiff(list.dirs(priv, recursive = FALSE), c(beforeG))
 check("--google with an empty google_email says so in Korean and falls back to xlsx", g2$status == 0 && any(grepl("google_email이 비어 있습니다", g2$out)) && length(list.files(gdir2, pattern = "xlsx$")) >= 1)
 unlink(gdir2, recursive = TRUE)
 
