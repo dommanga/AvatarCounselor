@@ -117,25 +117,24 @@ Rscript analysis/coding.R make --export <zip> --google    # Google 스프레드�
   - 코드북에 없는 코드를 쓰면 경고가 나온다 (그 코드도 계산에는 포함된다).
 
 ### Google 스프레드시트 인증 (연구자가 직접, 한 번)
-`--google`은 터미널에서 질문하지 않는다. 미리 대화형 R에서 로그인해 두면 저장된 토큰을 쓴다.
+`--google`은 터미널에서 질문하지 않는다. 미리 대화형 R에서 로그인해 두면 저장된 토큰을 쓴다. **로그인은 한 번이면 된다**: Drive 권한(`drive`)을 받은 토큰은
+Google Sheets API도 허용하고, googlesheets4가 그 토큰을 그대로 쓴다 (`drive_auth()` 후 `gs4_auth(token = drive_token())`, googlesheets4 문서 "Using googlesheets4 with googledrive").
+Sheets API만으로는 파일을 폴더로 옮길 수 없으므로, 폴더를 지정하려면 이 Drive 권한이 필요하다.
 1. `analysis/config.yml`의 `google_email`에 쓸 구글 계정 이메일을 적는다.
 2. 터미널에서 analysis 폴더로 가서 R을 실행한다: `cd analysis` → `R`
-3. R 안에서 실행하고, 브라우저가 열리면 계정을 고른 뒤 **Google Sheets 권한 체크박스를 체크**하고 계속한다:
-   ```r
-   googlesheets4::gs4_auth(email = "연구용계정@gmail.com")
-   ```
-4. 시트를 **특정 Drive 폴더(공유 드라이브 포함)** 에 만들려면 `config.yml`의 `google_folder_id`에 폴더 주소(`.../folders/<여기>`)의 ID를 적고, R에서 한 번 더 실행해
-   **Drive 권한 체크박스도 체크**한다:
+3. R 안에서 실행한다. 브라우저가 열리면 계정을 고르고, **표시되는 권한 체크박스(Drive/Sheets 파일 보기·편집·만들기)를 모두 체크**한 뒤 계속한다:
    ```r
    googledrive::drive_auth(email = "연구용계정@gmail.com")
    ```
-5. `q()`로 R을 끝낸다. 이제 아래를 실행해 확인한다.
+4. `q()`로 R을 끝낸다. 이제 아래를 실행해 확인한다.
    ```bash
    Rscript analysis/coding.R make --export analysis/sim/out/sim.zip --google
    ```
-- `google_folder_id`가 비어 있으면 인증한 계정의 "내 드라이브"에 만든다. 값이 있으면 만든 뒤 그 폴더로 옮긴다. 폴더에 접근할 수 없거나 옮기지 못하면
-  원인을 한국어로 알려 주고 시트는 내 드라이브에 남긴다.
-- 토큰이 없거나 만료되었으면 위 절차를 안내하는 한국어 메시지를 출력하고 xlsx만 만든다 (프로그램은 멈추지 않는다).
+- 폴더를 쓰지 않고 Sheets만 쓸 거라면 `googlesheets4::gs4_auth(email = "...")`(Sheets 권한만)로도 된다. 나중에 폴더를 쓰게 되면 위 `drive_auth`를 한 번 하면 된다.
+- `config.yml`의 `google_folder_id`(폴더 주소 `.../folders/<여기>`의 ID, 공유 드라이브 폴더도 가능)가 비어 있으면 인증한 계정의 "내 드라이브"에 만들고,
+  값이 있으면 만든 뒤 그 폴더로 옮긴다. 폴더에 접근할 수 없거나 옮기지 못하면 원인을 한국어로 알려 주고 시트는 내 드라이브에 남긴다.
+- 토큰이 없거나 만료되었으면 상황에 맞는 안내를 한국어로 출력하고 xlsx만 만든다 (프로그램은 멈추지 않는다). 폴더를 지정했는데 Drive 토큰만 없으면(Sheets 토큰은 있으면)
+  시트는 만들고 Drive 인증 방법을 안내한다.
   평정자에게는 스프레드시트의 "공유"에서 직접 공유한다.
 
 ## 5. STAR 일치도
@@ -155,7 +154,7 @@ Rscript analysis/coding.R star-read --sheets rater1.xlsx[,rater2.xlsx] --key ana
 | 제외 기준 | `exclusions` | 켬/끔, 탭 이탈 임계값 |
 | 그림 언어 | `figure_language` | `en`(기본) / `ko` |
 | ω 신뢰구간 bootstrap | `reliability.omega_bootstrap` | 기본 500, 최종 분석 시 2000 권장 (느려진다) |
-| Google | `google_email`, `google_folder_id` | 위 인증 절차 참고 |
+| Google | `google_email`, `google_folder_id` | 위 인증 절차(`drive_auth` 한 번) 참고 |
 
 ## 7. 검증
 

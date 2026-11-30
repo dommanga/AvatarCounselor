@@ -22,33 +22,55 @@ write_xlsx_book <- function(sheets, path, widths = list(), dropdown = NULL) {
 }
 
 # ---------- Google ----------
-google_help <- function(email, drive = FALSE) {
-  paste0("Google 인증 토큰이 없거나 만료되었습니다. 이 컴퓨터에서 한 번만 다음을 해 주세요:\n",
-         "  1) 터미널에서 analysis 폴더로 가서 R을 실행한다:  cd analysis  →  R\n",
-         "  2) R 안에서 실행:  googlesheets4::gs4_auth(email = \"", email, "\")\n",
-         "     (브라우저가 열리면 Google Sheets 권한 체크박스를 체크하고 계속한다)\n",
-         if (drive) paste0("  3) R 안에서 실행:  googledrive::drive_auth(email = \"", email, "\")\n     (Drive 권한 체크박스도 체크한다)\n") else "",
-         "  마지막으로 R을 종료(q())하고 같은 명령을 다시 실행한다. 지금은 xlsx 파일만 만들었다.")
+# One sign-in is enough: a Drive-scope token ("drive", the default of googledrive::drive_auth) is accepted by the Sheets API too, and
+# googlesheets4 can use it as it is:  drive_auth(); gs4_auth(token = drive_token())
+# (googlesheets4 article "Using googlesheets4 with googledrive": https://googlesheets4.tidyverse.org/articles/drive-and-sheets.html).
+# The Sheets API alone cannot put a file into a folder, so the Drive scope is what a target folder needs.
+google_help <- function(email, folder = FALSE, partial = FALSE) {
+  drive_steps <- paste0("  1) 터미널에서 analysis 폴더로 가서 R을 실행한다:  cd analysis  →  R\n",
+                        "  2) R 안에서 실행:  googledrive::drive_auth(email = \"", email, "\")\n",
+                        "     (브라우저가 열리면 계정을 고르고 표시되는 권한 체크박스(Drive 파일 보기·편집·만들기)를 모두 체크한 뒤 계속한다)\n",
+                        "  3) R을 종료(q())하고 같은 명령을 다시 실행한다.\n")
+  if (folder) {
+    paste0(if (partial) "Google Drive 인증 토큰이 없거나 만료되었습니다 (지정한 폴더로 옮기려면 Drive 권한이 필요합니다).\n" else "Google Drive 인증 토큰이 없거나 만료되었습니다 (google_folder_id를 쓰려면 Drive 인증이 필요합니다). 이 컴퓨터에서 한 번만 해 주세요:\n",
+           drive_steps, "  이 인증 한 번으로 Google Sheets도 함께 쓸 수 있다 (별도의 gs4_auth는 필요 없다).",
+           if (partial) "" else " 지금은 xlsx 파일만 만들었다.")
+  } else {
+    paste0("Google 인증 토큰이 없거나 만료되었습니다. 이 컴퓨터에서 한 번만 해 주세요 (Drive 폴더를 쓰지 않으므로 Sheets 권한만 있어도 된다):\n",
+           "  1) 터미널에서 analysis 폴더로 가서 R을 실행한다:  cd analysis  →  R\n",
+           "  2) R 안에서 실행:  googlesheets4::gs4_auth(email = \"", email, "\")\n",
+           "     (브라우저가 열리면 표시되는 Google Sheets 권한 체크박스를 체크한 뒤 계속한다)\n",
+           "  3) R을 종료(q())하고 같은 명령을 다시 실행한다.\n",
+           "  나중에 google_folder_id로 폴더를 지정할 계획이라면 2) 대신 googledrive::drive_auth(email = \"", email, "\") 한 번이면 Sheets와 Drive를 모두 쓸 수 있다.",
+           " 지금은 xlsx 파일만 만들었다.")
+  }
 }
 
-# -> list(ok, msg). Uses only the cached token of google_email; never opens a browser (the run is not interactive).
-google_login <- function(cfg, drive = FALSE) {
+# -> list(ok, drive_ok, msg). Uses only the cached token of google_email; never opens a browser (the run is not interactive).
+google_login <- function(cfg) {
   email <- cfg$google_email %||% ""
-  if (!nzchar(email)) return(list(ok = FALSE, msg = "config.yml의 google_email이 비어 있습니다. 최초 인증에 쓴 구글 계정의 이메일을 적어 주세요 (README 참고). 지금은 xlsx 파일만 만들었다."))
-  if (!requireNamespace("googlesheets4", quietly = TRUE)) return(list(ok = FALSE, msg = "googlesheets4 패키지가 설치되어 있지 않습니다. renv::restore()를 먼저 실행해 주세요. 지금은 xlsx 파일만 만들었다."))
+  folder <- nzchar(cfg$google_folder_id %||% "")
+  if (!nzchar(email)) return(list(ok = FALSE, drive_ok = FALSE, msg = "config.yml의 google_email이 비어 있습니다. 최초 인증에 쓴 구글 계정의 이메일을 적어 주세요 (README 참고). 지금은 xlsx 파일만 만들었다."))
+  if (!requireNamespace("googlesheets4", quietly = TRUE) || !requireNamespace("googledrive", quietly = TRUE)) {
+    return(list(ok = FALSE, drive_ok = FALSE, msg = "googlesheets4 / googledrive 패키지가 설치되어 있지 않습니다. renv::restore()를 먼저 실행해 주세요. 지금은 xlsx 파일만 만들었다."))
+  }
   options(gargle_oauth_email = email)
-  err <- tryCatch({
-    rlang::with_interactive(googlesheets4::gs4_auth(email = email), value = FALSE)
-    if (drive) rlang::with_interactive(googledrive::drive_auth(email = email), value = FALSE)
+  # 1) the Drive token (serves Sheets as well)
+  drive_err <- tryCatch({
+    rlang::with_interactive(googledrive::drive_auth(email = email), value = FALSE)
+    googlesheets4::gs4_auth(token = googledrive::drive_token())
     NULL
   }, error = function(e) conditionMessage(e))
-  if (is.null(err)) list(ok = TRUE, msg = "") else list(ok = FALSE, msg = google_help(email, drive), detail = err)
+  if (is.null(drive_err)) return(list(ok = TRUE, drive_ok = TRUE, msg = ""))
+  # 2) without a target folder a Sheets-only token is enough
+  sheets_err <- tryCatch({ rlang::with_interactive(googlesheets4::gs4_auth(email = email), value = FALSE); NULL }, error = function(e) conditionMessage(e))
+  if (is.null(sheets_err)) return(list(ok = TRUE, drive_ok = FALSE, msg = ""))
+  list(ok = FALSE, drive_ok = FALSE, msg = google_help(email, folder), detail = c(drive_err, sheets_err))
 }
 
 explain_drive_error <- function(m) {
   if (grepl("404|not found|File not found", m, ignore.case = TRUE)) "폴더를 찾을 수 없습니다 (폴더 ID가 잘못되었거나 이 계정에 보이지 않는 폴더입니다)."
-  else if (grepl("403|permission|insufficient|forbidden|denied", m, ignore.case = TRUE)) "이 계정에 그 폴더에 파일을 넣을 권한이 없습니다 (폴더 편집 권한, 또는 인증 때 Drive 권한 체크박스를 확인하세요)."
-  else if (grepl("token|credential|auth|interactive", m, ignore.case = TRUE)) "Google Drive 인증 토큰이 없거나 만료되었습니다."
+  else if (grepl("403|permission|insufficient|forbidden|denied", m, ignore.case = TRUE)) "이 계정에 그 폴더에 파일을 넣을 권한이 없습니다 (폴더 편집 권한을 확인하세요; 인증 때 Drive 권한 체크박스를 체크했는지도 확인하세요)."
   else m
 }
 
@@ -67,18 +89,14 @@ write_google_sheet <- function(sheets, name, cfg, dropdown = NULL) {
   url <- meta$spreadsheet_url
   moved <- NA
   if (nzchar(folder)) {
-    err <- tryCatch({
-      dl <- google_login(cfg, drive = TRUE)
-      if (!dl$ok) stop("Google Drive 인증 토큰이 없거나 만료되었습니다.")
-      googledrive::drive_mv(googledrive::as_id(meta$spreadsheet_id), path = googledrive::as_id(folder))
-      NULL
-    }, error = function(e) conditionMessage(e))
-    moved <- is.null(err)
-    if (!moved) {
-      message("스프레드시트는 만들었지만 지정한 폴더로 옮기지 못했습니다.\n  원인: ", explain_drive_error(err), "\n  확인: google_folder_id(", folder, ")와 계정(", cfg$google_email, ")의 폴더 접근 권한.",
-              if (grepl("토큰", explain_drive_error(err))) paste0("\n", google_help(cfg$google_email, drive = TRUE)) else "",
-              "\n  시트는 내 드라이브에 남아 있습니다: ", url)
+    if (!lg$drive_ok) {                       # a Sheets-only token: the sheet exists, it just cannot be moved
+      message("스프레드시트는 만들었지만 지정한 폴더로 옮기지 못했습니다.\n", google_help(cfg$google_email, folder = TRUE, partial = TRUE), "\n  시트는 내 드라이브에 남아 있습니다: ", url)
+      return(list(url = url, moved = FALSE, ok = TRUE))
     }
+    err <- tryCatch({ googledrive::drive_mv(googledrive::as_id(meta$spreadsheet_id), path = googledrive::as_id(folder)); NULL }, error = function(e) conditionMessage(e))
+    moved <- is.null(err)
+    if (!moved) message("스프레드시트는 만들었지만 지정한 폴더로 옮기지 못했습니다.\n  원인: ", explain_drive_error(err), "\n  확인: google_folder_id(", folder, ")와 계정(", cfg$google_email, ")의 폴더 접근 권한.",
+                        "\n  시트는 내 드라이브에 남아 있습니다: ", url)
   }
   list(url = url, moved = moved, ok = TRUE)
 }
