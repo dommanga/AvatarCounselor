@@ -205,6 +205,13 @@ rs <- run("coding.R", "star-read", "--sheets", sf, "--key", file.path(sdir, "sta
 sa <- read.csv(file.path(latest_dir("^star-"), "star_agreement.csv"))
 check("STAR agreement: ratings identical to the LLM give weighted kappa = 1 and ICC = 1 for S, TA, R", rs$status == 0 && nrow(sa) == 3 && all(abs(sa$weighted_kappa_quadratic - 1) < 1e-9) && all(abs(sa$icc_agreement_single - 1) < 1e-9))
 
+# ---------- config.local.yml overlay ----------
+lc <- file.path(work, "lc"); dir.create(lc); file.copy(file.path(adir, "config.yml"), file.path(lc, "config.yml")); writeLines(c('google_email: "me@example.invalid"', 'figure_language: "ko"'), file.path(lc, "config.local.yml"))
+ov <- local({ source(file.path(adir, "R", "util.R")); read_config(file.path(lc, "config.yml")) })
+check("config.local.yml overrides config.yml (and the committed config.yml holds no Google account)", ov$google_email == "me@example.invalid" && ov$figure_language == "ko" && ov$exclusions$stt_severe$enabled == TRUE
+      && identical(cfg$google_email, "") && identical(cfg$google_folder_id, ""))
+check("config.local.yml is ignored by git", system2("git", c("-C", adir, "check-ignore", "-q", "config.local.yml")) == 0)
+
 # ---------- figures: bundled font, Korean and English ----------
 check("the bundled Noto Sans KR font is in analysis/fonts/ with its license", all(file.exists(file.path(adir, "fonts", c("NotoSansKR-Regular.ttf", "NotoSansKR-Bold.ttf", "OFL.txt")))))
 glyph <- run("tests/font_check.R")

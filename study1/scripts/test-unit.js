@@ -34,6 +34,19 @@ const simCols = JSON.parse(fs.readFileSync(new URL("../analysis/sim/export_schem
 check("analysis/sim columns file equals the export columns (EXPORT_SCHEMA " + EXPORT_SCHEMA + ")", simCols.export_schema === EXPORT_SCHEMA && JSON.stringify(simCols.files) === JSON.stringify(EXPORT_COLUMNS),
   "regenerate analysis/sim/export_schema_1_columns.json when the export changes");
 
+// every TTS setting reaches the session snapshot (voice settings one by one: similarity_boost, style, clone_strength, ...)
+const { configSnapshot } = await import("../lib/snapshot.js");
+const { TTS } = await import("../lib/config.js");
+const snapTts = configSnapshot("direct", "voice").tts;
+const settingsKept = Object.keys(TTS.voiceSettings).every((k) => k in snapTts.voice_settings && snapTts.voice_settings[k] === TTS.voiceSettings[k]) && Object.keys(snapTts.voice_settings).length === Object.keys(TTS.voiceSettings).length;
+const configKeys = { voiceId: "voice_id", voiceName: "voice_name", modelId: "model_id", modelConfirmed: "model_confirmed", outputFormat: "output_format", languageCode: "language_code", retries: "retries",
+  retryDelaysMs: "retry_delays_ms", retryAfterCapMs: "retry_after_cap_ms", requestTimeoutMs: "request_timeout_ms", textRulesVersion: "text_rules_version" };
+check("session snapshot records every voice setting (" + Object.keys(TTS.voiceSettings).join(", ") + ")", settingsKept, JSON.stringify(snapTts.voice_settings));
+check("... and every other TTS setting (model, voice, format, language, retries, timeouts, text rules)", Object.keys(TTS).filter((k) => k !== "voiceSettings").every((k) => configKeys[k] && JSON.stringify(snapTts[configKeys[k]]) === JSON.stringify(TTS[k])),
+  "a new key in TTS needs a line in lib/snapshot.js and in this test");
+check("the confirmed model is recorded as eleven_v4_turbo with model_confirmed true", snapTts.model_id === "eleven_v4_turbo" && snapTts.model_confirmed === true);
+check("text sessions record no TTS settings", configSnapshot("direct", "text").tts === null);
+
 // personal-looking fields
 for (const k of ["phone", "name", "email", "student_id", "contact", "연락처", "이름", "address", "birth_date"]) check(`personal field refused: ${k}`, personalKey({ [k]: "x" }) === k);
 check("nested personal field refused", personalKey({ a: { b: [{ c: 1 }, { Phone_Number: "x" }] } }) === "Phone_Number" || personalKey({ a: { Phone_Number: "x" } }) === "Phone_Number");

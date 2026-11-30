@@ -11,7 +11,7 @@ script_dir <- normalizePath(dirname(sub("^--file=", "", grep("^--file=", command
 local({ act <- file.path(script_dir, "renv", "activate.R"); if (file.exists(act)) { owd <- setwd(script_dir); on.exit(setwd(owd)); source("renv/activate.R") } })   # the pinned package versions
 suppressPackageStartupMessages(library(dplyr))
 for (f in list.files(file.path(script_dir, "R"), pattern = "\\.R$", full.names = TRUE)) source(f)
-cfg <- yaml::read_yaml(opt("config", file.path(script_dir, "config.yml")))
+cfg <- read_config(opt("config", file.path(script_dir, "config.yml")))
 private <- file.path(script_dir, "private")
 google <- "--google" %in% args
 stamp <- format(Sys.time(), "%Y%m%d-%H%M%S")

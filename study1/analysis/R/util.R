@@ -6,6 +6,18 @@ as_flag <- function(x) tolower(trimws(as.character(x))) == "true"        # CSV b
 
 cell_levels <- function(cfg) as.vector(outer(cfg$conditions$stance_levels, cfg$conditions$modality_levels, paste, sep = "/"))
 
+# config.yml, with analysis/config.local.yml (next to it, git-ignored) laid over it: personal settings such as the Google account live there.
+read_config <- function(path) {
+  cfg <- yaml::read_yaml(path)
+  local <- file.path(dirname(path), "config.local.yml")
+  if (file.exists(local)) {
+    over <- yaml::read_yaml(local) %||% list()
+    cfg <- utils::modifyList(cfg, over)
+    attr(cfg, "local_keys") <- names(over)
+  }
+  cfg
+}
+
 # Output folders of one run.
 make_out <- function(root, stamp = format(Sys.time(), "%Y%m%d-%H%M%S")) {
   dir <- file.path(root, stamp)

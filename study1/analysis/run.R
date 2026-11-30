@@ -18,7 +18,7 @@ for (f in list.files(file.path(script_dir, "R"), pattern = "\\.R$", full.names =
 
 options(study1.fonts = file.path(script_dir, "fonts"))
 options(contrasts = c("contr.sum", "contr.poly"))   # sum-to-zero contrasts everywhere (Type III tests)
-cfg <- yaml::read_yaml(config_path)
+cfg <- read_config(config_path)
 out <- make_out(opt("out", file.path(script_dir, "output")))
 message("output: ", out$dir)
 
@@ -30,7 +30,8 @@ log <- c(paste("run time:", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")), paste("
          paste("export zip:", normalizePath(zip_path)), paste("export sha256:", sha256_file(zip_path)), "",
          "== manifest.json of the export ==", manifest_txt, "",
          if (review) c(paste0("== config (", config_path, "), without the `scales` and `roles` sections: the review looks at exclusion variables only =="), strsplit(yaml::as.yaml(cfg[setdiff(names(cfg), c("scales", "roles"))]), "\n")[[1]])
-         else c(paste0("== config (", config_path, ") =="), readLines(config_path, warn = FALSE)), "",
+         else c(paste0("== config (", config_path, ") =="), readLines(config_path, warn = FALSE),
+                if (length(attr(cfg, "local_keys"))) c("", paste0("== overridden by config.local.yml (values not logged): ", paste(attr(cfg, "local_keys"), collapse = ", "), " ==")), ""),
          "== sessionInfo() ==", capture.output(print(utils::sessionInfo())))
 writeLines(log, file.path(out$dir, "run_log.txt"))
 

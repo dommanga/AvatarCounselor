@@ -37,6 +37,9 @@ globalThis.fetch = async (url, init) => {
 // jsonb stores object keys in its own order: compare objects by content
 const sameObject = sameContent;
 
+// A poll that is in flight while the session gets locked may still read the failed row first: it then answers {state: "error"} (the page
+// asks for the answer again and meets the locked screen). Both are the same outcome; the locked state itself is checked next to it.
+const lockedOrRetryable = (f) => (f.code === 410 && f.screen === "locked_error") || (f.code === 200 && f.state === "error");
 const H = createHarness();
 const { sql, check, issue, tab, started } = H;
 
@@ -285,8 +288,8 @@ try {
 
   // ---------- 10c. voice condition (ElevenLabs): needs ELEVENLABS_API_KEY and Blob credentials ----------
   const snapV = configSnapshot("direct", "voice");
-  check("snapshot of a voice session carries voice, model (not yet confirmed) and settings; text sessions none",
-    snapV.tts.voice_id === TTS.voiceId && snapV.tts.model_id === TTS.modelId && snapV.tts.model_confirmed === false
+  check("snapshot of a voice session carries voice, model, its confirmed flag and every setting; text sessions none",
+    snapV.tts.voice_id === TTS.voiceId && snapV.tts.model_id === TTS.modelId && snapV.tts.model_confirmed === TTS.modelConfirmed
     && sameContent(snapV.tts.voice_settings, TTS.voiceSettings) && snapV.tts.provider === "elevenlabs" && configSnapshot("direct", "text").tts === null);
   if (!process.env.ELEVENLABS_API_KEY || !(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN)) {
     console.log("SKIP  voice flow (needs ELEVENLABS_API_KEY and Blob credentials)");
@@ -346,7 +349,8 @@ try {
     // V2: a test session; TTS requests fail twice, the third works
     const v2 = await started("TF-V2", { test: true, modality: "voice" });
     const cfg = (await sql`SELECT config FROM sessions WHERE id = ${v2.s.id}`)[0].config;
-    check("voice session: the TTS settings are in the config snapshot taken at consent", cfg.tts?.model_id === TTS.modelId && cfg.tts.voice_id === TTS.voiceId && cfg.tts.model_confirmed === false);
+    check("voice session: the TTS settings are in the config snapshot taken at consent", cfg.tts?.model_id === TTS.modelId && cfg.tts.voice_id === TTS.voiceId && cfg.tts.model_confirmed === TTS.modelConfirmed
+      && sameContent(cfg.tts.voice_settings, TTS.voiceSettings) && sameContent(cfg.tts, configSnapshot("direct", "voice").tts));
     ttsFail = 2;
     const t2 = sentToTTS.length;
     await v2.T.answer({ injected: true, transcript: GOOD_ANSWER });
@@ -365,7 +369,7 @@ try {
     const [s3] = await sql`SELECT s.status, s.lock_reason, a.return_reason, a.exposed FROM sessions s JOIN slot_assignments a ON a.session_id = s.id WHERE s.id = ${v3.s.id}`;
     const [a3] = await sql`SELECT status, error FROM answers WHERE session_id = ${v3.s.id}`;
     check("voice: TTS failing after the retries -> locked (tts_error), the text is not offered instead",
-      f3.code === 410 && f3.screen === "locked_error" && !("feedback" in f3) && s3.status === "locked" && s3.lock_reason === "tts_error");
+      lockedOrRetryable(f3) && !("feedback" in f3) && s3.status === "locked" && s3.lock_reason === "tts_error");
     check("... slot returned unexposed; 3 attempts; the failure is recorded; no audio row",
       s3.return_reason === "locked" && s3.exposed === false && sentToTTS.length - t3 === 3 && a3.status === "error" && a3.error.startsWith("tts:")
       && (await sql`SELECT count(*)::int AS n FROM feedback_audio WHERE session_id = ${v3.s.id}`)[0].n === 0);
@@ -390,7 +394,7 @@ try {
     const [s3c] = await sql`SELECT status, lock_reason FROM sessions WHERE id = ${v3c.s.id}`;
     const [a3c] = await sql`SELECT status, error FROM answers WHERE session_id = ${v3c.s.id}`;
     check("voice: 429 on every attempt -> 3 attempts, then the usual rule: locked (tts_error), failure recorded",
-      f3c.code === 410 && f3c.screen === "locked_error" && s3c.status === "locked" && s3c.lock_reason === "tts_error" && sentToTTS.length - t3c === 3 && a3c.status === "error" && /429/.test(a3c.error),
+      lockedOrRetryable(f3c) && !("feedback" in f3c) && s3c.status === "locked" && s3c.lock_reason === "tts_error" && sentToTTS.length - t3c === 3 && a3c.status === "error" && /429/.test(a3c.error),
       JSON.stringify({ code: f3c.code, screen: f3c.screen, status: s3c.status, lock: s3c.lock_reason, tts: sentToTTS.length - t3c, ans: a3c.status, err: String(a3c.error).slice(0, 80) }));
 
     // V4: the function died during the TTS: the text exists, only the audio is made again

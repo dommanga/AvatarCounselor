@@ -6,10 +6,10 @@
 figure_language: en
 
 # Google spreadsheets for coding / STAR rating (coding.R ... --google). Leave empty to make xlsx files only.
-# google_email: the account that did the one-time sign-in (see README). google_folder_id (optional): the id in the folder URL
+# Put your own values in analysis/config.local.yml (git ignores it), not here. google_email: the account that did the one-time sign-in (see README). google_folder_id (optional): the id in the folder URL
 # (.../folders/<id>); empty = "My Drive" of that account. Shared drives work as long as the account can add files there.
-google_email: "0208267@gmail.com"
-google_folder_id: "12CE5q_VadYn67d90sziNLGdGyfCiPQQV"
+google_email: ""
+google_folder_id: ""
 
 input:
   export_schema_supported: [1]              # an export with another schema stops the run

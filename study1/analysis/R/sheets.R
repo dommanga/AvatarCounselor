@@ -50,7 +50,7 @@ google_help <- function(email, folder = FALSE, partial = FALSE) {
 google_login <- function(cfg) {
   email <- cfg$google_email %||% ""
   folder <- nzchar(cfg$google_folder_id %||% "")
-  if (!nzchar(email)) return(list(ok = FALSE, drive_ok = FALSE, msg = "config.yml의 google_email이 비어 있습니다. 최초 인증에 쓴 구글 계정의 이메일을 적어 주세요 (README 참고). 지금은 xlsx 파일만 만들었다."))
+  if (!nzchar(email)) return(list(ok = FALSE, drive_ok = FALSE, msg = "google_email이 비어 있습니다. analysis/config.local.yml에 최초 인증에 쓴 구글 계정의 이메일을 적어 주세요 (README 참고). 지금은 xlsx 파일만 만들었다."))
   if (!requireNamespace("googlesheets4", quietly = TRUE) || !requireNamespace("googledrive", quietly = TRUE)) {
     return(list(ok = FALSE, drive_ok = FALSE, msg = "googlesheets4 / googledrive 패키지가 설치되어 있지 않습니다. renv::restore()를 먼저 실행해 주세요. 지금은 xlsx 파일만 만들었다."))
   }

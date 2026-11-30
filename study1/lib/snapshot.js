@@ -37,7 +37,8 @@ export function configSnapshot(stance, modality) {
     tts: modality === "voice" ? {
       provider: "elevenlabs", voice_id: C.TTS.voiceId, voice_name: C.TTS.voiceName, model_id: C.TTS.modelId, model_confirmed: C.TTS.modelConfirmed,
       voice_settings: C.TTS.voiceSettings, output_format: C.TTS.outputFormat, language_code: C.TTS.languageCode,
-      retries: C.TTS.retries, text_rules_version: C.TTS.textRulesVersion,
+      retries: C.TTS.retries, retry_delays_ms: C.TTS.retryDelaysMs, retry_after_cap_ms: C.TTS.retryAfterCapMs, request_timeout_ms: C.TTS.requestTimeoutMs,
+      text_rules_version: C.TTS.textRulesVersion,
     } : null,
   };
 }
