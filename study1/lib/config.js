@@ -30,11 +30,11 @@ export const OE_MIN_CHARS = 5;                // open-ended survey answers: mini
 export const TTS = {
   voiceId: "nbrxrAz3eYm9NgojrmFK",
   voiceName: "Min-joon",
-  modelId: "eleven_multilingual_v2", // the researcher picks this after listening to the samples (npm run voice-eval)
-  modelConfirmed: false,
+  modelId: "eleven_v4_turbo", // the researcher picks this after listening to the samples (npm run voice-eval)
+  modelConfirmed: true,
   outputFormat: "mp3_44100_128",
   languageCode: "ko", // sent only to the models that accept a language code (see LANGUAGE_CODE_MODELS in lib/tts.js)
-  voiceSettings: { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.0 },
+  voiceSettings: { stability: 0.5, similarity_boost: 0.75, style: 0.5, use_speaker_boost: true, speed: 1.0, clone_strength: 0.5 },
   retries: 2,                  // after the first attempt; a TTS (or storage) failure after these locks the session
   retryDelaysMs: [500, 1500], // exponential: waits before retry 1 and 2 (a Retry-After header can lengthen them, up to retryAfterCapMs)
   retryAfterCapMs: 3000,
