@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>피드백 모델 비교</title>
+<style>
+  :root { --bg:#fafaf8; --fg:#1c1c1a; --muted:#6b6b66; --line:#dcdcd5; --card:#fff; --accent:#2f5d8a; --warn:#a15c00; --warnbg:#fff3df; --bad:#b3261e; --ok:#2e7d32; --chip:#eeeee8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececE6; --muted:#9a9a92; --line:#3a3a36; --card:#1f1f1d; --accent:#8fb8e3; --warn:#f0b35a; --warnbg:#35290f; --bad:#f2837c; --ok:#7cc680; --chip:#2a2a27; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; } h2 { font-size: 18px; margin: 32px 0 8px; } h3 { font-size: 15px; margin: 0 0 6px; }
+  .muted { color: var(--muted); } .small { font-size: 13px; }
+  header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header.top .grow { flex:1; }
+  button { font: inherit; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:6px 12px; border-radius:6px; cursor:pointer; }
+  button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .tabs { display:flex; gap:6px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse: collapse; width:100%; font-size:13.5px; background:var(--card); }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:var(--chip); font-weight:600; } td.num { text-align:right; font-variant-numeric: tabular-nums; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; background:var(--chip); font-size:12px; margin-left:4px; }
+  .badge.warn { background:var(--warnbg); color:var(--warn); } .badge.real { background:#e3f1e4; color:#1f5f25; } @media (prefers-color-scheme: dark) { .badge.real { background:#1f3a22; color:#9fd8a3; } }
+  .note { background:var(--warnbg); color:var(--warn); border-radius:6px; padding:8px 12px; margin:8px 0; font-size:13.5px; }
+  .answer { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin:16px 0; }
+  .transcript { white-space:pre-wrap; background:var(--chip); border-radius:6px; padding:8px 10px; margin:6px 0; font-size:14px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap:10px; margin-top:10px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:var(--card); }
+  .card .meta { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .card .fb { white-space:pre-wrap; }
+  .card.err { border-color:var(--bad); } .err-text { color:var(--bad); }
+  .strip { display:block; width:150px; height:18px; } details > summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  .diff { color:var(--bad); font-weight:600; } .same { color:var(--ok); }
+</style>
+</head>
+<body>
+<header class="top">
+  <strong>피드백 모델 비교</strong>
+  <span class="tabs" id="stanceTabs"></span>
+  <span class="grow"></span>
+  <button id="revealBtn">모델 이름 공개</button>
+</header>
+<main>
+  <h1>피드백 생성 모델 비교 <span id="mockTag"></span></h1>
+  <p class="muted small" id="metaLine"></p>
+  <div id="notes"></div>
+  <h2>비교 설정</h2><div class="scroll" id="cfgTable"></div>
+  <h2>요약표</h2>
+  <h3>지연 시간 (ms, 성공한 호출 기준)</h3><div class="scroll" id="latTable"></div>
+  <h3 style="margin-top:18px">세션당 예상 비용</h3><div class="scroll" id="costTable"></div>
+  <h3 style="margin-top:18px">Stage 1 평정 일치율</h3><div class="scroll" id="agreeTable"></div>
+  <h3 style="margin-top:18px">피드백 글자 수 분포</h3><div class="scroll" id="charTable"></div>
+  <h2>답변별 피드백</h2>
+  <div id="answers"></div>
+</main>
+<script>
+const DATA = /*__DATA__*/null;
+let revealed = false, stance = DATA.stances[0];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cfgById = Object.fromEntries(DATA.configs.map((c) => [c.id, c]));
+const labelOf = (id) => DATA.key[id];
+const nameOf = (id) => (revealed ? id.replace("@", " · effort ") : "모델 " + labelOf(id));
+const ordered = DATA.configs.map((c) => c.id).sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+const f = (x, d = 0) => (x == null ? "–" : Number(x).toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const pct = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
+const sec = (x) => (x == null ? "–" : f(x));
+const tempBadge = (c) => c.temperature ? '<span class="badge">temperature 적용</span>' : '<span class="badge warn">temperature 미적용</span>' + (c.param_unmaintainable_model ? '<span class="badge warn">파라미터 유지 불가</span>' : "");
+
+function renderTop() {
+  const m = DATA.meta;
+  $("mockTag").innerHTML = m.mock ? '<span class="badge warn">MOCK · 실제 모델 결과 아님</span>' : "";
+  const src = DATA.answers.reduce((a, x) => (a[x.source] = (a[x.source] || 0) + 1, a), {});
+  $("metaLine").textContent = `시작 ${m.started_at} · 답변 ${DATA.answers.length}개 (` + Object.entries(src).map(([k, v]) => `${k} ${v}`).join(", ") + `) · Stage 1 temperature ${m.stage1_temperature}, Stage 2 ${m.stage2_temperature} (temperature를 받는 설정에서만)${revealed ? ` · 기준선 ${DATA.baseline}` : ""}`;
+  const notes = [];
+  for (const x of DATA.excluded) notes.push(`제외된 설정: ${revealed ? esc(x.id) : "(모델 이름 공개 후 표시)"} — ${revealed ? esc(x.reason) : "API가 이 설정을 거부해 실행하지 않음"}`);
+  const unm = [...new Set(DATA.configs.filter((c) => c.param_unmaintainable_model).map((c) => c.id))];
+  if (unm.length) notes.push(`<b>파라미터 유지 불가 모델</b>이 있습니다: 어떤 추론 강도에서도 temperature를 받지 않아 temperature 없이 실행했습니다 (해당 열에 배지 표시). 따라서 이 모델의 출력 변동은 기준선과 같은 조건의 비교가 아닙니다.`);
+  const lowNo = DATA.configs.filter((c) => !c.temperature && !c.param_unmaintainable_model);
+  if (lowNo.length) notes.push(`일부 설정은 temperature가 거부되어 temperature 없이 실행했습니다 (배지 표시).`);
+  notes.push("Stage 2는 각 모델이 자기 Stage 1 결과(첫 번째로 해석된 실행)를 받아 생성합니다. 지연 시간은 성공한 호출 기준이며 재시도 대기 시간은 results.json의 total_ms에 있습니다.");
+  $("notes").innerHTML = notes.map((n) => `<div class="note">${n}</div>`).join("");
+}
+
+function renderConfigs() {
+  $("cfgTable").innerHTML = `<table><tr><th>라벨</th>${revealed ? "<th>모델 · 추론 강도</th>" : ""}<th>temperature</th><th>실제 호출 파라미터(예)</th></tr>` +
+    ordered.map((id) => { const c = cfgById[id]; const p = { model: c.model, ...(c.effort ? { reasoning_effort: c.effort } : {}), ...(c.temperature ? { temperature: "0 / 0.3" } : {}) };
+      return `<tr><td><b>${labelOf(id)}</b></td>${revealed ? `<td>${esc(id.replace("@", " · effort "))}${c.note ? `<div class="muted small">${esc(c.note)}</div>` : ""}</td>` : ""}<td>${esc(c.temperature_note)} ${tempBadge(c)}</td><td class="small">${revealed ? esc(JSON.stringify(p)) : "(공개 후 표시)"}</td></tr>`; }).join("") + "</table>";
+}
+
+function renderSummary() {
+  const B = revealed ? "GPT-4o" : "기준선 모델";
+  const S = DATA.stats, row = (id, cells) => `<tr><td><b>${esc(nameOf(id))}</b> ${tempBadge(cfgById[id])}</td>${cells}</tr>`;
+  const t = (h, rows) => `<table><tr><th>설정</th>${h}</tr>${rows}</table>`;
+  $("latTable").innerHTML = t("<th>Stage 1 중앙값</th><th>Stage 1 P90</th><th>Stage 2 중앙값</th><th>Stage 2 P90</th><th>합계 중앙값</th><th>합계 P90</th><th>실패 호출</th>",
+    ordered.map((id) => { const s = S[id], l = s.latency_ms; return row(id, [l.stage1.median, l.stage1.p90, l.stage2.median, l.stage2.p90, l.total.median, l.total.p90].map((x) => `<td class="num">${f(x)}</td>`).join("") + `<td class="num">${s.calls.failed}/${s.calls.stage1 + s.calls.stage2}${s.calls.retried ? ` (재시도 ${s.calls.retried})` : ""}</td>`); }).join(""));
+  $("costTable").innerHTML = t(`<th>세션당 (USD)</th><th>${DATA.meta.sessions}명 총비용 (USD)</th><th>Stage 1 입력/출력 토큰(평균)</th><th>Stage 2 입력/출력 토큰(평균)</th><th>추론 토큰/호출(평균)</th>`,
+    ordered.map((id) => { const s = S[id], k = s.tokens_mean; return row(id, `<td class="num">${f(s.cost_per_session_usd, 5)}</td><td class="num">${f(s.cost_180_usd, 2)}</td><td class="num">${f(k.stage1_in)} / ${f(k.stage1_out)}</td><td class="num">${f(k.stage2_in)} / ${f(k.stage2_out)}</td><td class="num">${f(k.reasoning)}</td>`); }).join("")) +
+    `<p class="muted small">세션당 = Stage 1 한 번 + Stage 2 한 번(Q2 한 번, 재응답 없음 가정) × 답변·stance 평균. 모델 페이지 단가(캐시 입력 단가 포함, 출력 토큰에 추론 토큰 포함)로 계산했고, 단가는 실행 시점 확인값입니다.</p>`;
+  $("agreeTable").innerHTML = t(`<th>같은 답변 2회 반복: 요소별 정확 일치</th><th>세 요소 모두 일치</th><th>±1 이내</th><th>${B}와 요소별 일치</th><th>${B}와 ±1 이내</th><th>읽기 실패 / 인용 누락</th>`,
+    ordered.map((id) => { const s = S[id], r = s.stage1_repeat, g = s.stage1_vs_gpt4o; return row(id, `<td class="num">${r ? pct(r.element_exact) : "–"}</td><td class="num">${r ? pct(r.all_three_exact) : "–"}</td><td class="num">${r ? pct(r.within_one) : "–"}</td>` +
+      (id === DATA.baseline ? `<td class="num muted" colspan="2">${revealed ? "기준선" : "–"}</td>` : `<td class="num">${g ? pct(g.element_exact) : "–"}</td><td class="num">${g ? pct(g.within_one) : "–"}</td>`) + `<td class="num">${s.stage1_parse_failures} / ${s.quote_violations}</td>`); }).join("")) +
+    `<p class="muted small">${B}와의 일치율: 각 설정의 Stage 1 두 번의 실행을 ${B}의 첫 번째 실행과 비교(요소 = 상황·과제와 행동·결과). 반복 일치율은 답변마다 두 실행을 비교한 값입니다. 인용 누락 = 2점 이상인데 quote가 빈 요소 수.</p>`;
+  const all = ordered.flatMap((id) => S[id].chars.values), lo = Math.min(...all, 0), hi = Math.max(...all, 1);
+  const strip = (vals) => `<svg class="strip" viewBox="0 0 150 18" role="img" aria-label="글자 수 분포"><line x1="0" y1="9" x2="150" y2="9" stroke="currentColor" opacity=".2"/>${vals.map((v) => `<circle cx="${4 + ((v - lo) / (hi - lo || 1)) * 142}" cy="9" r="2.6" fill="currentColor" opacity=".55"/>`).join("")}</svg>`;
+  $("charTable").innerHTML = t("<th>n</th><th>최소</th><th>중앙값</th><th>P90</th><th>최대</th>" + DATA.stances.map((st) => `<th>${esc(st)} 중앙값</th>`).join("") + `<th>분포(${f(lo)}–${f(hi)}자)</th><th>FEEDBACK: 표지 없음</th>`,
+    ordered.map((id) => { const s = S[id], c = s.chars; return row(id, `<td class="num">${c.n}</td><td class="num">${f(c.min)}</td><td class="num">${f(c.median)}</td><td class="num">${f(c.p90)}</td><td class="num">${f(c.max)}</td>` +
+      DATA.stances.map((st) => `<td class="num">${f(c.median_by_stance[st])}</td>`).join("") + `<td>${strip(c.values)}</td><td class="num">${s.stage2_format_missing}</td>`); }).join(""));
+}
+
+function renderTabs() {
+  $("stanceTabs").innerHTML = DATA.stances.map((s) => `<button data-s="${s}" class="${s === stance ? "on" : ""}">${s}</button>`).join("");
+  $("stanceTabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { stance = b.dataset.s; renderTabs(); renderAnswers(); }));
+}
+
+function renderAnswers() {
+  const rec = (aid, cid) => DATA.records.find((r) => r.answer_id === aid && r.config_id === cid);
+  const ratings = (r) => (r.parsed ? r.ratings.join(" / ") : '<span class="err-text">읽기 실패</span>');
+  $("answers").innerHTML = DATA.answers.map((a) => {
+    const stage1Rows = ordered.map((id) => { const r = rec(a.id, id); if (!r) return `<tr><td>${esc(nameOf(id))}</td><td colspan="4" class="muted">결과 없음</td></tr>`;
+      const [x, y] = r.stage1; const same = x.parsed && y.parsed && x.ratings.join() === y.ratings.join();
+      const pick = (z) => (z.parsed ? `${z.strong} → ${z.weak}` : "–");
+      return `<tr><td>${esc(nameOf(id))}</td><td class="num">${ratings(x)}</td><td class="num">${ratings(y)}</td><td class="${same ? "same" : "diff"}">${same ? "일치" : "불일치"}</td><td class="small">${esc(pick(x))}${r.context_from_run ? ` (Stage 2 입력: ${r.context_from_run}번째 실행)` : ""}</td></tr>`; }).join("");
+    const cards = ordered.map((id) => { const r = rec(a.id, id), c = r && r.stage2[stance];
+      if (!c) return `<div class="card err"><h3>${esc(nameOf(id))}</h3>결과 없음</div>`;
+      if (!c.ok) return `<div class="card err"><h3>${esc(nameOf(id))} ${tempBadge(cfgById[id])}</h3><div class="err-text">${esc(c.error)}</div></div>`;
+      const u = c.usage || {}, rt = u.completion_tokens_details?.reasoning_tokens;
+      return `<div class="card"><h3>${esc(nameOf(id))} ${tempBadge(cfgById[id])}${c.format_ok ? "" : '<span class="badge warn">FEEDBACK: 표지 없음</span>'}</h3>
+        <div class="meta">${c.chars}자 · ${f(c.latency_ms)} ms · 토큰 입력 ${f(u.prompt_tokens)} / 출력 ${f(u.completion_tokens)}${rt != null ? ` (추론 ${f(rt)})` : ""}${c.attempts > 1 ? ` · 시도 ${c.attempts}회` : ""}</div>
+        <div class="fb">${esc(c.feedback)}</div>
+        <details><summary>원문 전체(GROUNDING 포함) · 호출 파라미터</summary><div class="transcript small">${esc(c.text)}</div><div class="small muted">${revealed ? esc(JSON.stringify(c.params)) : "(파라미터는 공개 후 표시)"}</div></details></div>`; }).join("");
+    return `<section class="answer"><h3>${esc(a.id)} <span class="badge ${a.source === "pilot_real" ? "real" : ""}">${esc(a.source)}</span></h3>
+      <details><summary>답변 전문</summary><div class="transcript">${esc(a.transcript)}</div></details>
+      <details><summary>Stage 1 평정 (상황 / 과제와 행동 / 결과) — 두 번 실행</summary><div class="scroll"><table><tr><th>설정</th><th>1회</th><th>2회</th><th>반복 일치</th><th>강점 → 약점 (1회)</th></tr>${stage1Rows}</table></div></details>
+      <div class="grid">${cards}</div></section>`;
+  }).join("");
+}
+
+function renderAll() { renderTop(); renderConfigs(); renderSummary(); renderTabs(); renderAnswers(); $("revealBtn").textContent = revealed ? "모델 이름 다시 가리기" : "모델 이름 공개"; }
+$("revealBtn").onclick = () => { revealed = !revealed; renderAll(); };
+renderAll();
+</script>
+</body>
+</html>

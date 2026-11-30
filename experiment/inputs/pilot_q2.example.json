@@ -1,0 +1,7 @@
+{
+  "_format": "이 파일을 pilot_q2.json으로 복사해서 채운다. answers에 파일럿 Q2 답변(전사문)을 넣는다. id는 고유해야 하며 코퍼스 id(p1_q2 등)와 겹치면 안 된다. 개인 식별 정보는 지운다. pilot_q2.json은 git에서 제외된다.",
+  "answers": [
+    { "id": "pilot_01", "transcript": "여기에 첫 번째 파일럿 참가자의 Q2 답변 전사문을 붙여 넣는다." },
+    { "id": "pilot_02", "transcript": "두 번째 답변 ..." }
+  ]
+}
