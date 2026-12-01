@@ -73,7 +73,7 @@ function renderTop() {
   const m = DATA.meta;
   $("mockTag").innerHTML = m.mock ? '<span class="badge warn">MOCK · 실제 모델 결과 아님</span>' : "";
   const src = DATA.answers.reduce((a, x) => (a[x.source] = (a[x.source] || 0) + 1, a), {});
-  $("metaLine").textContent = `시작 ${m.started_at} · 답변 ${DATA.answers.length}개 (` + Object.entries(src).map(([k, v]) => `${k} ${v}`).join(", ") + `) · Stage 1 temperature ${m.stage1_temperature}, Stage 2 ${m.stage2_temperature} (temperature를 받는 설정에서만)${revealed ? ` · 기준선 ${DATA.baseline}` : ""}`;
+  $("metaLine").textContent = `시작 ${m.started_at} · 프롬프트 ${m.prompt_version === "app" ? "앱 현재(v1)" : m.prompt_version} · 답변 ${DATA.answers.length}개 (` + Object.entries(src).map(([k, v]) => `${k} ${v}`).join(", ") + `) · Stage 1 temperature ${m.stage1_temperature}, Stage 2 ${m.stage2_temperature} (temperature를 받는 설정에서만)${revealed ? ` · 기준선 ${DATA.baseline}` : ""}`;
   const notes = [];
   for (const x of DATA.excluded) notes.push(`제외된 설정: ${revealed ? esc(x.id) : "(모델 이름 공개 후 표시)"} — ${revealed ? esc(x.reason) : "API가 이 설정을 거부해 실행하지 않음"}`);
   const unm = [...new Set(DATA.configs.filter((c) => c.param_unmaintainable_model).map((c) => c.id))];

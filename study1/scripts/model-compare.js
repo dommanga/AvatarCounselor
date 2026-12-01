@@ -18,7 +18,7 @@ import { parseArgs } from "node:util";
 import OpenAI from "openai";
 import { LLM } from "../lib/config.js";
 import { withRetries, isTransientStatus, retryAfterMs } from "../lib/retry.js";
-import { STAGE1, STAGE2 } from "../prompts.js";
+import { STAGE1 as APP_STAGE1, STAGE2 as APP_STAGE2 } from "../prompts.js";
 import { ELEMENTS, parseStage1, selectStrong, selectWeak, buildContext, extractFeedback } from "../lib/pipeline.js";
 import { MODEL as BASELINE, STAGE1_TEMP, STAGE2_TEMP } from "../lib/llm.js";
 import { CORPUS } from "../src/corpus.js";
@@ -27,11 +27,20 @@ import { QUESTIONS, CONDITIONS } from "../src/questions.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({ options: {
   probe: { type: "boolean" }, run: { type: "boolean" }, mock: { type: "boolean" },
-  answers: { type: "string" }, resume: { type: "string" }, out: { type: "string" }, pilot: { type: "string" },
+  answers: { type: "string" }, prompts: { type: "string" }, only: { type: "string" }, resume: { type: "string" }, out: { type: "string" }, pilot: { type: "string" },
 } });
 const ROOT = path.join(os.homedir(), "dev", "study1-model-compare");
 const PROBE_FILE = path.join(ROOT, "probe.json");
 const PILOT_FILE = args.pilot || path.resolve(HERE, "../../experiment/inputs/pilot_q2.json");
+// Prompt version: "app" = prompts.js as the app runs it; otherwise a folder of experiment/prompts/ (e.g. v2). The app's prompts.js is never changed here.
+const PROMPT_VERSION = args.prompts || "app";
+const loadPrompts = () => {
+  if (PROMPT_VERSION === "app") return { STAGE1: APP_STAGE1, STAGE2: APP_STAGE2 };
+  const dir = path.resolve(HERE, "../../experiment/prompts", PROMPT_VERSION);
+  const rd = (f) => fs.readFileSync(path.join(dir, f), "utf8").trimEnd();
+  return { STAGE1: rd("stage1.md"), STAGE2: Object.fromEntries(CONDITIONS.map((c) => [c, rd(`stage2_${c}.md`)])) };
+};
+const { STAGE1, STAGE2 } = loadPrompts();
 const SESSIONS = 180; // 30 blocks x 6 cells (lib/config.js SLOT_BLOCKS); one Stage 1 + one Stage 2 per session (Q2 only)
 
 // USD per 1M tokens. Source: OpenAI model pages (developers.openai.com/api/docs/models/<id>), checked 2026-11-30.
@@ -320,7 +329,10 @@ function mockCall(cfg, prompt, kind) {
 // ---------- main ----------
 async function main() {
   if (args.probe) { await probe(); return; }
-  const { configs, excluded } = resolveConfigs(loadProbe());
+  const resolved = resolveConfigs(loadProbe());
+  const only = args.only ? new Set(args.only.split(",")) : null;
+  const configs = only ? resolved.configs.filter((c) => only.has(c.id)) : resolved.configs;
+  const excluded = only ? resolved.excluded.filter((x) => only.has(x.id)) : resolved.excluded;
   const { answers, pilot } = loadAnswers();
   if (!answers.length) { console.error("답변이 없습니다."); process.exit(1); }
   if (!configs.length) { console.error("실행 가능한 설정이 없습니다."); process.exit(1); }
@@ -333,11 +345,18 @@ async function main() {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "results.json");
   const prev = args.resume && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  if (prev && prev.meta.prompt_version !== PROMPT_VERSION) { console.error(`이어하려는 결과는 프롬프트 ${prev.meta.prompt_version}로 만들어졌습니다. --prompts ${prev.meta.prompt_version}로 실행하세요.`); process.exit(1); }
   const results = {
-    meta: { started_at: prev?.meta.started_at || new Date().toISOString(), mock: !!args.mock, baseline: BASELINE, stage1_temperature: STAGE1_TEMP, stage2_temperature: STAGE2_TEMP,
+    meta: { started_at: prev?.meta.started_at || new Date().toISOString(), mock: !!args.mock, prompt_version: PROMPT_VERSION, baseline: BASELINE, stage1_temperature: STAGE1_TEMP, stage2_temperature: STAGE2_TEMP,
       llm_settings: LLM, estimate: est, sessions_assumed: SESSIONS, pilot_answers: pilot, prompts_sha256: { stage1: sha(STAGE1), ...Object.fromEntries(CONDITIONS.map((c) => [`stage2_${c}`, sha(STAGE2[c])])) } },
-    configs, excluded, answers, records: prev?.records || [], stats: null,
+    configs, excluded, answers, records: (prev?.records || []).filter((r) => [...r.stage1, ...Object.values(r.stage2)].every((c) => c.ok)), // failed records are run again
+    stats: null,
   };
+  if (prev) { // a resumed run may add configs: keep the earlier ones, in the same order
+    const have = new Set(configs.map((c) => c.id));
+    results.configs = [...prev.configs.filter((c) => !have.has(c.id)), ...configs];
+    results.excluded = [...prev.excluded.filter((x) => !results.excluded.some((y) => y.id === x.id)), ...results.excluded];
+  }
   const save = () => fs.writeFileSync(file, JSON.stringify(results, null, 2));
   const done = new Set(results.records.map((r) => `${r.config_id}|${r.answer_id}`));
   console.log(`\n실행 시작 -> ${dir}${prev ? ` (이어하기: ${done.size}건 완료)` : ""}`);
@@ -351,10 +370,10 @@ async function main() {
     }
   }));
   results.meta.finished_at = new Date().toISOString();
-  results.stats = computeStats(configs, results.records);
+  results.stats = computeStats(results.configs, results.records);
   save();
   writeReport(dir, results);
-  const actual = results.records.reduce((a, r) => { const c = configs.find((x) => x.id === r.config_id); return a + [...r.stage1, ...Object.values(r.stage2)].reduce((s, x) => s + (costOf(c.price, x.usage) ?? 0), 0); }, 0);
+  const actual = results.records.reduce((a, r) => { const c = results.configs.find((x) => x.id === r.config_id); return a + [...r.stage1, ...Object.values(r.stage2)].reduce((s, x) => s + (costOf(c.price, x.usage) ?? 0), 0); }, 0);
   console.log(`\n실제 사용 비용(토큰 기준 계산): $${actual.toFixed(3)}`);
   console.log(`보고서: ${path.join(dir, "report.html")}\n대응표: ${path.join(dir, "blind_key.json")}\n원본: ${file}`);
 }

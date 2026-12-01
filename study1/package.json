@@ -30,6 +30,7 @@
     "test:ui": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file=.env.test scripts/test-ui.js",
     "voice-eval": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/voice-eval.js",
     "export": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/export.js",
+    "stage1-calibrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/stage1-calibrate.js",
     "model-compare": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/model-compare.js",
     "voice-consistency": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/voice-consistency.js",
     "check:copy": "node scripts/check-copy.js"

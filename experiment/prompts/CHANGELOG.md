@@ -17,5 +17,28 @@ Example 3's T&A is 1 because the answer states no action at all; the old example
 although the rubric calls a vague mention a 2, so it was an inconsistent anchor.
 Stage 2: **no change** (no Q1/Q3 text in it; the stance instructions are byte-identical to v1).
 
-## v2 (planned) — Phase 7b-1a step 3
-Rubric calibration against the researcher's ratings; filled in after the ratings exist.
+## v2_try1 (rejected first attempt, kept for the record)
+v2_q2only + per-score conditions for every element. TASK_AND_ACTION 4/5 were defined by *stated reasons for choices*.
+Result against the researcher: SITUATION and RESULT improved for Terra, but TASK_AND_ACTION got noisier (MAE 0.53 -> 0.76): the
+model read "그래서 …" connectives as reasons, and answers with many concrete steps but no stated reasons dropped.
+Lesson: the researcher's TASK_AND_ACTION ratings follow the number and kind of concrete steps, not stated reasons.
+
+## v2 (candidate, NOT in the app until the researcher approves) — Phase 7b-1a step 3
+Why: with the v1 rubric ("the quality is partly / clearly present") GPT-6.1 Terra (effort none) rated 0.5 points above the
+researcher on average (SITUATION +0.70, TASK_AND_ACTION +0.53, RESULT +0.33), because the 4-5 tier had no checkable condition.
+Change (Stage 1 only; Stage 2 is byte-identical to v1, including every stance instruction): the generic 1-5 scale and the
+"quality that separates 4-5" paragraph are replaced by one condition per score for each element, written so that each can be
+checked against the text:
+- SITUATION: 3 = a concrete problem stated as a problem; 4 = at least one stake in concrete terms (deadline, number affected,
+  named thing lost); 5 = also a second demanding feature (competing constraints, several parties, scale); 1-2 = no
+  prompting circumstance stated / only a role or setting.
+- TASK_AND_ACTION: 3 = one or two concrete steps (repeating or maintaining a step is not a new step); 4 = three or more
+  distinct kinds of step; 5 = also changes or redoes an earlier plan or piece of work in response to a setback.
+- RESULT: 3 = concrete outcome in words (comparisons in words alone stay 3); 4 = a number or something others recorded or
+  decided; 5 = two or more different measured results; 2 = general/hedged success, or no stated link to the candidate's action.
+Also: example 1's sentence about answering an objection is removed so its TASK_AND_ACTION stays 4 under the new conditions.
+No general "be strict" instruction is used. The conditions were derived from kinds of over-crediting seen in aggregate (a
+problem statement counted as a stake, a list of actions counted as reasoning, a general "it is useful" counted as a result),
+not from individual answers; the researcher set is 10 answers by one rater, so the numbers in
+`experiment/calibration/stage1_calibration_summary.md` are an in-sample check, not a validation.
+Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/v2 --out study1/prompts.js` (after approval).

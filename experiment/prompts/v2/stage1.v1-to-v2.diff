@@ -1,0 +1,108 @@
+--- experiment/prompts/stage1.md	2026-09-18 17:21:53
++++ experiment/prompts/v2/stage1.md	2026-12-01 09:52:45
+@@ -13,22 +13,49 @@
+ RESULT           What came of what they did.
+ 
+ # RATING SCALE
+-Rate each element 1 to 5.
++Rate each element 1 to 5. A rating applies when the condition listed for it is met by
++what the transcript says.
+ 
+-1  Absent. The answer does not speak to this element.
+-2  Mentioned but vague. Refers to this element with no specifics.
+-3  Specific. States this element with concrete, particular content.
+-4  Specific and developed. As 3, and the quality below is partly present.
+-5  Specific and fully realized. As 3, and the quality below is clearly present.
++SITUATION
++1  Never says what prompted the action (no problem, request or circumstance); the answer
++   starts with what the candidate did.
++2  Names a role, activity or setting but no problem, request or circumstance that called
++   for action.
++3  States a concrete problem or circumstance (who, where, what went wrong), but only as a
++   general statement that something was a problem, messy or inconsistent. Nothing is said
++   about what was at stake.
++4  As 3, and states at least one stake in concrete terms: a deadline, a number of people
++   or items affected, or a named thing that would be lost or fail. Restating that the
++   problem was a problem does not count as a stake.
++5  As 4, and states a second demanding feature of the circumstance (competing
++   constraints, several parties with different needs, or large scale), so it is clear
++   why it was hard.
+ 
+-The quality that separates 4-5 from 3 differs by element:
+-- SITUATION        the stakes or complexity are clear — why this was demanding,
+-                   not only what happened.
+-- TASK_AND_ACTION  the candidate's own decisions and reasoning are clear —
+-                   what THEY did and why, not only what took place.
+-- RESULT           the outcome is concrete and measurable — a quantified or
+-                   clearly verifiable result, not only that "it worked."
++TASK_AND_ACTION
++1  States no action by the candidate (only feelings, effort, or things that happened
++   without the candidate doing them).
++2  Names actions only in general terms or in a single phrase ("worked hard", "helped with
++   things", "standardized the process"), without saying what was concretely done.
++3  States one or two concrete steps the candidate took themselves (what they made, did or
++   asked for). Keeping up, updating or repeating the same step is not a new step.
++4  Three or more distinct concrete steps, each a different kind of step.
++5  As 4, and at least one step shows the candidate changing or redoing an earlier plan,
++   offer or piece of work in response to a setback or constraint.
+ 
++RESULT
++1  States no outcome.
++2  Only a general statement that it went well, was finished, was used or was useful; a
++   hedged or unsure statement about whether it worked; or an outcome with no stated link
++   to what the candidate did.
++3  A concrete outcome in words: something that changed or happened because of what the
++   candidate did, with no figure. Comparisons in words alone ("more", "much less",
++   "faster than others") are a 3.
++4  An outcome that can be checked: a number attached to the result (a count, percentage,
++   duration or score), or something other people recorded or decided (a grade, an
++   approval, an award).
++5  As 4, and gives two or more different measured results (different quantities, not the
++   same result restated).
++
+ Rate each element on its own terms. Do not compare elements against each other
+ and do not balance the ratings across them. A transcript may receive the same
+ rating on all three elements.
+@@ -53,16 +80,16 @@
+ # EXAMPLE 1
+ 
+ Question:
+-여러 가지 일을 동시에 처리해야 했던 경험에 대해 말씀해 주세요.
++본인이 주도해서 끝까지 완수했던 일에 대해 이야기해 주세요.
+ 
+ Transcript:
+-"지난 학기에 기말 프로젝트가 있는 수업이 3개나 같은 주에 몰려 있었고 저는 조교도 하고 있었습니다 그래서 먼저 스프레드시트를 만들어서 프로젝트별로 작은 단위로 나누고 요일마다 할 일을 배정했습니다 그리고 조교 지도 선생님께는 한 번 세션을 바꿔야 할 것 같다고 미리 말씀드렸습니다 그래서 결국 다 제때 제출했습니다 그 과정에서 저에 대해 많이 배웠습니다"
++"저희 과 사물함은 해마다 선착순으로 배정돼서 신입생들이 새벽 여섯 시부터 줄을 서도 못 받는 경우가 많았고 수업 때문에 일찍 못 오는 학생은 아예 기회가 없어서 불만이 컸습니다 저는 학생회 소속은 아니었지만 제가 개선안을 내 보기로 했습니다 먼저 재학생 백이십 명에게 설문을 돌려서 줄 서는 것이 가장 큰 불편이라는 걸 확인했고 그래서 추첨제로 바꾸는 안을 만들어 학과 사무실에 제출했습니다 다음 학기부터 추첨제로 운영됐고 줄 서는 일이 없어졌습니다"
+ 
+ Output:
+ {
+-  "SITUATION":       {"rating": 4, "quote": "기말 프로젝트가 있는 수업이 3개나 같은 주에 몰려 있었고 저는 조교도 하고 있었습니다"},
+-  "TASK_AND_ACTION": {"rating": 4, "quote": "프로젝트별로 작은 단위로 나누고 요일마다 할 일을 배정했습니다"},
+-  "RESULT":          {"rating": 3, "quote": "결국 다 제때 제출했습니다"}
++  "SITUATION":       {"rating": 4, "quote": "신입생들이 새벽 여섯 시부터 줄을 서도 못 받는 경우가 많았고 수업 때문에 일찍 못 오는 학생은 아예 기회가 없어서 불만이 컸습니다"},
++  "TASK_AND_ACTION": {"rating": 4, "quote": "재학생 백이십 명에게 설문을 돌려서 줄 서는 것이 가장 큰 불편이라는 걸 확인했고 그래서 추첨제로 바꾸는 안을 만들어 학과 사무실에 제출했습니다"},
++  "RESULT":          {"rating": 3, "quote": "다음 학기부터 추첨제로 운영됐고 줄 서는 일이 없어졌습니다"}
+ }
+ 
+ # EXAMPLE 2
+@@ -83,16 +110,16 @@
+ # EXAMPLE 3
+ 
+ Question:
+-함께 일하는 사람들과 의견이 달랐던 상황이 있었나요? 그때 어떻게 풀어나갔는지 말씀해 주세요.
++본인이 주도해서 끝까지 완수했던 일에 대해 이야기해 주세요.
+ 
+ Transcript:
+-"예전에 그룹 프로젝트를 한 적이 있는데 몇몇 사람들이 저와 생각이 좀 달랐습니다 좀 힘들었고 그냥 이야기를 좀 했습니다 그리고 결국에는 그럭저럭 잘 마무리되었습니다"
++"동아리에서 제가 행사를 맡게 된 적이 있었습니다 처음에는 좀 막막했습니다 그래도 결과적으로 잘 끝났고 많이 배웠습니다 뿌듯한 경험이었습니다"
+ 
+ Output:
+ {
+-  "SITUATION":       {"rating": 2, "quote": "예전에 그룹 프로젝트를 한 적이 있는데 몇몇 사람들이 저와 생각이 좀 달랐습니다"},
++  "SITUATION":       {"rating": 2, "quote": "동아리에서 제가 행사를 맡게 된 적이 있었습니다"},
+   "TASK_AND_ACTION": {"rating": 1, "quote": ""},
+-  "RESULT":          {"rating": 2, "quote": "그럭저럭 잘 마무리되었습니다"}
++  "RESULT":          {"rating": 2, "quote": "결과적으로 잘 끝났고"}
+ }
+ 
+ # NOW RATE THIS ANSWER
