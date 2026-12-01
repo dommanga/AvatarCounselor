@@ -65,3 +65,36 @@ read_star_files <- function(sources, key_path, zip_path, out_dir, cfg = NULL) {
   utils::write.csv(out, file.path(out_dir, "star_agreement.csv"), row.names = FALSE)
   out
 }
+
+# ---- Prompt calibration (Phase 7b-1a): the researcher rates a fixed set of Q2 answers in the same sheet format as the STAR sheet.
+# The sheet carries no model score and no hint about where an answer came from. The key (rating id -> answer id) stays in private/.
+make_calibration_files <- function(set_path, cfg, private_dir, google = FALSE, seed = 7101, stamp = format(Sys.time(), "%Y%m%d-%H%M%S")) {
+  set <- jsonlite::fromJSON(set_path, simplifyDataFrame = TRUE)$answers
+  n <- nrow(set)
+  rid <- random_ids(n, "R", seed)
+  key <- data.frame(rating_id = rid, answer_id = set$id, stringsAsFactors = FALSE)
+  dir <- file.path(private_dir, paste0("calib-", stamp)); dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  utils::write.csv(key, file.path(dir, "calib_key.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+  set.seed(seed + 1); o <- sample(n)                                  # sheet order differs from the set's order (corpus first, new last)
+  sheet <- data.frame(rating_id = rid[o], transcript = set$transcript[o], S = NA_integer_, TA = NA_integer_, R = NA_integer_, memo = "", stringsAsFactors = FALSE)
+  f <- write_xlsx_book(list(rating = sheet), file.path(dir, "calib_rater1.xlsx"), widths = list(rating = c(12, 90, 6, 6, 6, 40)), dropdown = list(sheet = "rating", cols = 3:5, values = 1:5))
+  g <- if (google) write_google_sheet(list(rating = transform(sheet, S = "", TA = "", R = "")), sprintf("Study1 Q2 calibration rater1 %s", stamp), cfg, dropdown = list(sheet = "rating", cols = 3:5, values = as.character(1:5))) else list(url = NA_character_, moved = NA)
+  files <- data.frame(xlsx = f, google_url = g$url, in_folder = g$moved)
+  utils::write.csv(files, file.path(dir, "files.csv"), row.names = FALSE)
+  list(dir = dir, key = file.path(dir, "calib_key.csv"), files = files, n = n)
+}
+
+# -> data.frame(answer_id, S, TA, R) written to `out`; stops when a score is missing or not an integer 1-5.
+read_calibration_file <- function(source, key_path, out, cfg = NULL) {
+  key <- utils::read.csv(key_path, stringsAsFactors = FALSE, colClasses = "character", fileEncoding = "UTF-8")
+  s <- read_sheet_any(source, "rating", cfg)[, c("rating_id", "S", "TA", "R")]
+  for (e in c("S", "TA", "R")) s[[e]] <- suppressWarnings(as.numeric(s[[e]]))
+  m <- merge(s, key, by = "rating_id")
+  if (nrow(m) != nrow(key)) stop("평정 시트의 rating_id가 키 파일과 맞지 않습니다 (", nrow(m), "/", nrow(key), "행 일치).")
+  bad <- m$answer_id[!stats::complete.cases(m[, c("S", "TA", "R")]) | !(m$S %in% 1:5 & m$TA %in% 1:5 & m$R %in% 1:5)]
+  if (length(bad)) stop("점수가 비었거나 1–5 정수가 아닌 행이 있습니다 (", length(bad), "개). 시트에서 S, TA, R을 모두 채워 주세요.")
+  res <- m[order(m$answer_id), c("answer_id", "S", "TA", "R")]
+  dir.create(dirname(out), recursive = TRUE, showWarnings = FALSE)
+  utils::write.csv(res, out, row.names = FALSE, fileEncoding = "UTF-8")
+  res
+}

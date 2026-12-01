@@ -82,8 +82,12 @@ write_google_sheet <- function(sheets, name, cfg, dropdown = NULL) {
   ss <- tryCatch(googlesheets4::gs4_create(name, sheets = sheets), error = function(e) { message("Google 스프레드시트를 만들지 못했습니다: ", conditionMessage(e), "\n지금은 xlsx 파일만 만들었다."); NULL })
   if (is.null(ss)) return(list(url = NA_character_, moved = NA, ok = FALSE))
   if (!is.null(dropdown)) tryCatch({
-    rng <- paste0(LETTERS[min(dropdown$cols)], "2:", LETTERS[max(dropdown$cols)], nrow(sheets[[dropdown$sheet]]) + 1)
-    googlesheets4::range_add_dropdown(ss, sheet = dropdown$sheet, range = rng, values = dropdown$values)
+    meta0 <- googlesheets4::gs4_get(ss)
+    tab <- meta0$sheets[meta0$sheets$name == dropdown$sheet, ]
+    rule <- list(condition = list(type = "ONE_OF_LIST", values = lapply(dropdown$values, function(v) list(userEnteredValue = v))), showCustomUi = TRUE, strict = TRUE)
+    rng <- list(sheetId = tab$id, startRowIndex = 1, endRowIndex = nrow(sheets[[dropdown$sheet]]) + 1, startColumnIndex = min(dropdown$cols) - 1, endColumnIndex = max(dropdown$cols))
+    googlesheets4::request_make(googlesheets4::request_generate("sheets.spreadsheets.batchUpdate",
+      params = list(spreadsheetId = as.character(meta0$spreadsheet_id), requests = list(list(setDataValidation = list(range = rng, rule = rule))))))
   }, error = function(e) message("선택 목록을 만들지 못했습니다 (", conditionMessage(e), "). 점수 칸에 1–5를 직접 입력하게 됩니다."))
   meta <- googlesheets4::gs4_get(ss)
   url <- meta$spreadsheet_url

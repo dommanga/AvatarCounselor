@@ -3,6 +3,8 @@
 #   Rscript analysis/coding.R make --export <zip> [--google] [--config analysis/config.yml]
 #   Rscript analysis/coding.R read --sheets <rater1.xlsx|url>[,<rater2>] --key analysis/private/coding-<time>/coding_key.csv
 #   Rscript analysis/coding.R star-make --export <zip> [--google]
+#   Rscript analysis/coding.R calib-make [--google]            prompt calibration sheet (Phase 7b-1a): the 10 Q2 answers in experiment/calibration/q2_rating_set.json
+#   Rscript analysis/coding.R calib-read --sheet <xlsx|url> --key analysis/private/calib-<time>/calib_key.csv --out experiment/calibration/researcher_ratings.csv
 #   Rscript analysis/coding.R star-read --sheets <rater1.xlsx|url>[,<rater2>] --key analysis/private/star-<time>/star_key.csv --export <zip>
 args <- commandArgs(trailingOnly = TRUE)
 cmd <- args[1]
@@ -20,9 +22,13 @@ if (cmd == "make") {
   r <- make_coding_files(opt("export"), cfg, private, google); cat("rows:", r$n, "\nfiles:\n"); print(r$files); cat("key (keep private):", r$key, "\n")
 } else if (cmd == "star-make") {
   r <- make_star_files(opt("export"), cfg, private, google); cat("answers:", r$n, "\nfiles:\n"); print(r$files); cat("key (keep private):", r$key, "\n")
+} else if (cmd == "calib-make") {
+  r <- make_calibration_files(opt("set", file.path(dirname(script_dir), "..", "experiment", "calibration", "q2_rating_set.json")), cfg, private, google); cat("answers:", r$n, "\nfiles:\n"); print(r$files); cat("key (keep private):", r$key, "\n")
+} else if (cmd == "calib-read") {
+  print(read_calibration_file(opt("sheet"), opt("key"), opt("out"), cfg))
 } else if (cmd == "read") {
   r <- read_coding_files(strsplit(opt("sheets"), ",")[[1]], opt("key"), file.path(script_dir, "output", paste0("coding-", stamp)), cfg)
   print(r$summary); print(utils::head(r$freq, 20)); if (!is.null(r$agreement)) { print(r$agreement$summary); print(r$agreement$by_code) }
 } else if (cmd == "star-read") {
   print(read_star_files(strsplit(opt("sheets"), ",")[[1]], opt("key"), opt("export"), file.path(script_dir, "output", paste0("star-", stamp)), cfg))
-} else stop("usage: coding.R make | read | star-make | star-read (see the header of this file)")
+} else stop("usage: coding.R make | read | star-make | star-read | calib-make | calib-read (see the header of this file)")
