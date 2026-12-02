@@ -1,5 +1,7 @@
 // Phase 7b-1a step 3: compare Stage 1 ratings of prompt versions with the researcher's ratings (experiment/calibration/).
 //   npm run stage1-calibrate -- --prompts v1,v2_q2only [--models gpt-4o,gpt-6.1-terra@none] [--repeats 3]
+//     [--ratings experiment/calibration/researcher_ratings_v3.csv] [--set <rating set json>]   (defaults: researcher_ratings.csv, q2_rating_set.json;
+//     the pilot check of experiment/calibration/out_of_sample_plan.md passes the pilot set from analysis/private/ and its ratings)
 // A prompt version is a folder of experiment/prompts/ ("v1" = the folder itself, what the app runs today).
 // Same call as lib/llm.js (Stage 1 temperature 0, same retry/timeout); only the model and the prompt text come from the arguments.
 // Output: ~/dev/study1-model-compare/calibration-<stamp>/results.json + tables on the terminal. Does not touch the database or the app.
@@ -17,17 +19,18 @@ import { QUESTIONS } from "../src/questions.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXP = path.resolve(HERE, "../../experiment");
-const { values: a } = parseArgs({ options: { prompts: { type: "string" }, models: { type: "string" }, repeats: { type: "string" }, out: { type: "string" } } });
+const { values: a } = parseArgs({ options: { prompts: { type: "string" }, models: { type: "string" }, repeats: { type: "string" }, out: { type: "string" }, ratings: { type: "string" }, set: { type: "string" } } });
 const VERSIONS = (a.prompts || "v1,v2_q2only").split(",");
 const MODELS = (a.models || "gpt-4o,gpt-6.1-terra@none").split(",").map((m) => { const [model, effort] = m.split("@"); return { id: m, model, effort: effort || null }; });
 const REPEATS = Number(a.repeats || 3);
 const SHORT = { situation: "S", task_and_action: "TA", result: "R" };
 
 const promptOf = (v) => fs.readFileSync(path.join(EXP, "prompts", ...(v === "v1" ? [] : [v]), "stage1.md"), "utf8").trimEnd();
-const set = JSON.parse(fs.readFileSync(path.join(EXP, "calibration/q2_rating_set.json"), "utf8")).answers;
-const human = Object.fromEntries(fs.readFileSync(path.join(EXP, "calibration/researcher_ratings.csv"), "utf8").trim().split("\n").slice(1)
+const fromRoot = (p) => path.resolve(EXP, "..", p);
+const set = JSON.parse(fs.readFileSync(a.set ? fromRoot(a.set) : path.join(EXP, "calibration/q2_rating_set.json"), "utf8")).answers;
+const human = Object.fromEntries(fs.readFileSync(a.ratings ? fromRoot(a.ratings) : path.join(EXP, "calibration/researcher_ratings.csv"), "utf8").trim().split("\n").slice(1)
   .map((l) => { const [id, S, TA, R] = l.replace(/"/g, "").split(","); return [id, { situation: +S, task_and_action: +TA, result: +R }]; }));
-if (set.some((x) => !human[x.id])) { console.error("researcher_ratings.csv does not cover the rating set"); process.exit(1); }
+if (set.some((x) => !human[x.id])) { console.error("the researcher ratings do not cover the rating set"); process.exit(1); }
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: LLM.requestTimeoutMs });
 async function rate(m, prompt) {

@@ -66,22 +66,52 @@ read_star_files <- function(sources, key_path, zip_path, out_dir, cfg = NULL) {
   out
 }
 
-# ---- Prompt calibration (Phase 7b-1a): the researcher rates a fixed set of Q2 answers in the same sheet format as the STAR sheet.
+# ---- Prompt calibration (Phase 7b-1): the researcher rates a fixed set of Q2 answers in the same sheet format as the STAR sheet.
 # The sheet carries no model score and no hint about where an answer came from. The key (rating id -> answer id) stays in private/.
-make_calibration_files <- function(set_path, cfg, private_dir, google = FALSE, seed = 7101, stamp = format(Sys.time(), "%Y%m%d-%H%M%S")) {
+# rubric: optional csv (element, score, prompt_en, summary_ko) shown as the first tab; with `prompt` (a stage1.md) every prompt_en
+# row must appear in that prompt, so the tab cannot drift from the text the model gets.
+make_calibration_files <- function(set_path, cfg, private_dir, google = FALSE, seed = 7101, stamp = format(Sys.time(), "%Y%m%d-%H%M%S"),
+                                   rubric = NULL, prompt = NULL, label = "Q2 calibration", prefix = "calib") {
   set <- jsonlite::fromJSON(set_path, simplifyDataFrame = TRUE)$answers
   n <- nrow(set)
   rid <- random_ids(n, "R", seed)
   key <- data.frame(rating_id = rid, answer_id = set$id, stringsAsFactors = FALSE)
-  dir <- file.path(private_dir, paste0("calib-", stamp)); dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  dir <- file.path(private_dir, paste0(prefix, "-", stamp)); dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   utils::write.csv(key, file.path(dir, "calib_key.csv"), row.names = FALSE, fileEncoding = "UTF-8")
   set.seed(seed + 1); o <- sample(n)                                  # sheet order differs from the set's order (corpus first, new last)
   sheet <- data.frame(rating_id = rid[o], transcript = set$transcript[o], S = NA_integer_, TA = NA_integer_, R = NA_integer_, memo = "", stringsAsFactors = FALSE)
-  f <- write_xlsx_book(list(rating = sheet), file.path(dir, "calib_rater1.xlsx"), widths = list(rating = c(12, 90, 6, 6, 6, 40)), dropdown = list(sheet = "rating", cols = 3:5, values = 1:5))
-  g <- if (google) write_google_sheet(list(rating = transform(sheet, S = "", TA = "", R = "")), sprintf("Study1 Q2 calibration rater1 %s", stamp), cfg, dropdown = list(sheet = "rating", cols = 3:5, values = as.character(1:5))) else list(url = NA_character_, moved = NA)
+  book <- list(rating = sheet); widths <- list(rating = c(12, 90, 6, 6, 6, 40))
+  if (!is.null(rubric)) {
+    rb <- utils::read.csv(rubric, stringsAsFactors = FALSE, colClasses = "character", fileEncoding = "UTF-8")
+    if (!is.null(prompt)) {
+      norm <- function(x) gsub("\\s+", " ", trimws(x))
+      p <- norm(paste(readLines(prompt, encoding = "UTF-8", warn = FALSE), collapse = " "))
+      miss <- rb$prompt_en[!vapply(norm(rb$prompt_en), function(x) grepl(x, p, fixed = TRUE), TRUE)]
+      if (length(miss)) stop("루브릭 표의 영어 문장 ", length(miss), "개가 프롬프트(", prompt, ")에 없습니다: ", substr(miss[1], 1, 60), " ...")
+    }
+    rb <- data.frame(`요소` = rb$element, `점수` = rb$score, `한국어 요약` = rb$summary_ko, `프롬프트 원문 (영어)` = rb$prompt_en, check.names = FALSE, stringsAsFactors = FALSE)
+    book <- c(list(rubric = rb), book); widths$rubric <- c(16, 6, 60, 70)
+  }
+  f <- write_xlsx_book(book, file.path(dir, "calib_rater1.xlsx"), widths = widths, dropdown = list(sheet = "rating", cols = 3:5, values = 1:5))
+  gbook <- book; gbook$rating <- transform(sheet, S = "", TA = "", R = "")
+  g <- if (google) write_google_sheet(gbook, sprintf("Study1 %s rater1 %s", label, stamp), cfg, dropdown = list(sheet = "rating", cols = 3:5, values = as.character(1:5))) else list(url = NA_character_, moved = NA)
   files <- data.frame(xlsx = f, google_url = g$url, in_folder = g$moved)
   utils::write.csv(files, file.path(dir, "files.csv"), row.names = FALSE)
   list(dir = dir, key = file.path(dir, "calib_key.csv"), files = files, n = n)
+}
+
+# Pilot answers for the out-of-sample check: every finished Q2 answer of the export (optionally one batch), written as a rating set
+# (answer id = participant_id) into private/, since it is participant data. -> path of the set json.
+pilot_rating_set <- function(zip_path, private_dir, batch = NULL, stamp = format(Sys.time(), "%Y%m%d-%H%M%S")) {
+  t <- read_export(zip_path, c("answers.csv", "sessions.csv"))
+  a <- t$answers[t$answers$question_id == "q2" & t$answers$status == "done" & nzchar(trimws(t$answers$transcript)), ]
+  if (!is.null(batch)) a <- a[a$participant_id %in% t$sessions$participant_id[t$sessions$batch_id == batch], ]
+  if (!nrow(a)) stop("export에 완료된 Q2 답변이 없습니다", if (!is.null(batch)) paste0(" (batch ", batch, ")"), ".")
+  dir <- file.path(private_dir, paste0("pilotset-", stamp)); dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  out <- file.path(dir, "pilot_rating_set.json")
+  jsonlite::write_json(list(question = "q2", note = "Pilot Q2 answers for the out-of-sample rubric check (participant data, keep private).",
+                            answers = data.frame(id = a$participant_id, source = "pilot", transcript = a$transcript)), out, auto_unbox = TRUE, pretty = TRUE)
+  out
 }
 
 # -> data.frame(answer_id, S, TA, R) written to `out`; stops when a score is missing or not an integer 1-5.

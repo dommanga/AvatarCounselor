@@ -1,0 +1,20 @@
+element,score,prompt_en,summary_ko
+공통,,"Rate each element by how well the answer conveys it, not by how large, difficult or important the experience itself was. A bigger project, a harder problem or a more impressive achievement does not by itself raise a rating.","각 요소는 답변이 그 내용을 얼마나 잘 전달했는지로 평정한다. 경험의 규모, 난이도, 중요도 자체로 점수를 올리지 않는다."
+공통,,Details that do not help explain an element do not raise its rating. A longer answer does not get a higher rating for being longer.,해당 요소를 설명하는 데 기여하지 않는 세부 내용은 점수를 올리지 않는다 (길이로 점수가 오르지 않게).
+SITUATION,1,"Never says what prompted the action (no problem, request or circumstance); the answer starts with what the candidate did.","행동의 계기(문제, 요청, 상황)를 말하지 않음. 바로 행동부터 말함."
+SITUATION,2,"Names only a role, activity or background; no problem or circumstance that called for action.","역할, 활동, 배경만 말하고 행동이 필요했던 문제나 상황은 없음."
+SITUATION,3,"States a concrete problem or circumstance that called for action, but does not say why it mattered.",행동이 필요했던 구체적 문제나 상황을 말함. 그러나 왜 중요했는지는 말하지 않음.
+SITUATION,4,"As 3, and says in concrete terms why the problem mattered: a consequence or constraint such as a deadline, the people or things affected, or what would be lost.","3에 더해, 그 문제가 왜 중요했는지를 구체적으로 말함 (마감, 영향받는 사람이나 대상, 잃게 될 것 등의 결과나 제약)."
+SITUATION,5,"As 4, and gives in concrete terms the context needed to follow it (when or where it happened, and who was involved), so that a listener hearing it for the first time can follow the situation.","4에 더해, 따라가는 데 필요한 맥락(언제 또는 어디서, 누가 관련됐는지)을 구체적으로 말해 처음 듣는 사람도 상황을 따라갈 수 있음."
+TASK_AND_ACTION,1,"States no action by the candidate (only feelings, effort, or things that happened without the candidate doing them).","본인의 행동을 말하지 않음 (감정, 노력, 저절로 일어난 일만)."
+TASK_AND_ACTION,2,"States actions only in general terms or in a single phrase (""worked hard"", ""organized the process"").","행동을 일반적인 표현이나 한 구절로만 말함 (""열심히 했다"", ""프로세스를 정리했다"")."
+TASK_AND_ACTION,3,One or two concrete actions the candidate took themselves.,본인이 직접 한 구체적 행동 1–2개.
+TASK_AND_ACTION,4,"Three or more concrete actions of different kinds, concrete enough to picture what was done, with whom and how. Repeating or keeping up the same action is not a different kind.","종류가 서로 다른 구체적 행동 3개 이상. 무엇을, 누구와, 어떻게 했는지 그려질 정도로 구체적. (같은 행동을 반복하거나 계속한 것은 다른 종류로 세지 않음)"
+TASK_AND_ACTION,5,"As 4, and states a decision the candidate made and the reason for it (choosing among options, deciding on an approach, changing direction when something was not working).","4에 더해, 본인이 내린 결정과 그 근거를 말함 (여러 방법 중 선택, 접근 방식 결정, 잘 안 될 때 방향 전환 등)."
+RESULT,1,States no outcome.,결과를 말하지 않음.
+RESULT,2,"Only a general statement that it went well, was finished or was useful; an outcome stated with uncertainty; or an outcome with no stated link to what the candidate did.","잘 됐다, 끝났다, 유용했다 같은 일반적 진술만 있거나, 결과가 불확실하게 표현되거나, 본인 행동과의 연결이 없음."
+RESULT,3,"A concrete outcome, described in words, that changed or happened because of what the candidate did. No figure; comparisons in words alone (""more"", ""much less"") are also a 3.",본인 행동 때문에 달라지거나 일어난 구체적 결과를 말로 설명함 (수치 없음. 말로만 한 비교도 3).
+RESULT,4,"As 3, and one of (a) or (b): (a) checkable evidence: a number attached to the result (a count, percentage, duration or score), or something other people recorded or decided (a grade, an approval, an award); (b) a specific reflection: what the candidate learned from this experience, or what they would do differently if they did it again, tied concretely to this experience.","3에 더해, (a)와 (b) 중 하나가 있음. (a) 확인 가능한 근거: 결과에 붙은 숫자(개수, 비율, 기간, 점수), 또는 다른 사람이 기록하거나 결정한 것(성적, 승인, 수상). (b) 구체적 성찰: 이 경험에서 무엇을 배웠는지, 또는 다시 한다면 무엇을 다르게 할지를 이 경험에 연결해 구체적으로 말함."
+RESULT,5,"As 3, and both (a) and (b).","3에 더해, (a)와 (b)가 모두 있음."
+공통,,Rate each element on its own terms. Do not compare elements against each other and do not balance the ratings across them. A transcript may receive the same rating on all three elements.,각 요소는 따로 평정한다. 요소끼리 비교하거나 점수를 맞추지 않는다. 세 요소가 같은 점수여도 된다.
+공통,,Rate only what was said. Do not credit what the answer seems to imply. Do not lower a rating for anything the question did not ask.,말한 것만 평정한다. 암시된 것은 인정하지 않는다. 질문이 묻지 않은 것이 없다고 점수를 낮추지 않는다.
