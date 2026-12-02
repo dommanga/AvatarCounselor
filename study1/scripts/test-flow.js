@@ -8,7 +8,8 @@ import crypto from "crypto";
 import { SURVEY, orderBlock } from "../lib/survey.js";
 import { sweep } from "../lib/lifecycle.js";
 import { planWithdrawn, planAudio, executePlan } from "../lib/purge.js";
-import { AUDIO_UPLOAD_ENABLED, TTS } from "../lib/config.js";
+import { AUDIO_UPLOAD_ENABLED, TTS, THINK_TIME_MS, ANSWER_MAX_MS } from "../lib/config.js";
+import { CONSENT } from "../src/consent.js";
 import { configSnapshot } from "../lib/snapshot.js";
 import { normalizeForTts, mp3DurationSeconds } from "../lib/tts.js";
 import { QUESTIONS } from "../src/questions.js";
@@ -73,14 +74,41 @@ try {
   const c2 = await A.consent({ withdraw_data: "use", notify: "yes" });
   await sql`UPDATE sessions SET modality = 'text' WHERE id = ${s.id}`; // the main flow below is the text condition (voice: section 10c)
   check("consent -> device test first", c2.screen === "active" && c2.resume_to.to === "device_test" && !("stance" in c2));
-  check("payload carries timing + survey order", c2.timing?.think_ms === 40000 && c2.timing?.answer_max_ms === 120000 && c2.survey_order?.pre?.pre_ise?.length === 5
+  check("payload carries timing + survey order", c2.timing?.think_ms === THINK_TIME_MS && c2.timing?.answer_max_ms === ANSWER_MAX_MS && c2.survey_order?.pre?.pre_ise?.length === 5
     && c2.timing?.loading_timeout_ms === 90000 && c2.timing?.feedback_min_wait_ms === 0 && !("text_min_dwell_ms_per_char" in c2.timing));
   const [row] = await sql`SELECT * FROM sessions WHERE id = ${s.id}`;
   check("consented with a cell + snapshot", row.status === "consented" && row.stance && row.modality && row.config?.prompts?.stage1_sha256);
   check("snapshot records temperatures + timing", row.config.llm.stage1_temperature === 0 && row.config.llm.stage2_temperature === 0.3
-    && row.config.app.think_time_ms === 40000 && row.config.app.answer_max_ms === 120000);
+    && row.config.app.think_time_ms === THINK_TIME_MS && row.config.app.answer_max_ms === ANSWER_MAX_MS);
   check("consent choices stored", row.consent_withdraw_data === "use" && row.consent_notify === "yes");
+  const [aud] = await sql`SELECT detail FROM audit_log WHERE session_id = ${s.id} AND action = 'consented'`;
+  check("consent record: consent version, KST time and both choices stored; no name or other identifier", row.consent_version === CONSENT.version && row.consented_at
+    && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(aud.detail.consented_at_kst) && aud.detail.consent_version === CONSENT.version
+    && aud.detail.withdraw_data === "use" && aud.detail.notify === "yes");
+  check("payload carries the participant id (for the consent file name)", c2.participant_id === "TF-001");
+  const pdfRes = await A.consentPdf();
+  check("consent_pdf: a PDF with the file name from COPY, nothing cached", pdfRes.code === 200 && Buffer.from(pdfRes.binary).subarray(0, 5).toString() === "%PDF-"
+    && decodeURIComponent(pdfRes.headers["content-disposition"]).includes(COPY.consentFileName("TF-001")) && pdfRes.headers["cache-control"] === "no-store");
+  check("consent_pdf: another window is refused", (await B.consentPdf()).code === 409);
+  const pdfBefore = await tab(await issue("TF-PDF0")); // not consented yet: no form to give
+  await pdfBefore.claim();
+  check("consent_pdf: refused before consent", (await pdfBefore.consentPdf()).code === 404);
   check("survey order stored; background keeps config order", row.survey_order?.pre?.pre_background?.join() === "D1,D2,D3,E1,E2,AI1,AI2");
+
+  // refusing consent: the session ends and what was collected before is deleted
+  const dc = await issue("TF-DECL");
+  const D = tab(dc);
+  await D.claim();
+  check("decline: the session ends (screen declined)", (await D.decline()).screen === "declined");
+  const [drow] = await sql`SELECT status, consented_at, stance, modality, consent_version, consent_withdraw_data, active_client_key FROM sessions WHERE id = ${dc.id}`;
+  check("decline: status declined, no consent record, no condition assigned", drow.status === "declined" && !drow.consented_at && !drow.stance && !drow.modality && !drow.consent_version && !drow.consent_withdraw_data);
+  check("decline: tab claims and events deleted", (await sql`SELECT count(*)::int AS n FROM session_clients WHERE session_id = ${dc.id}`)[0].n === 0
+    && (await sql`SELECT count(*)::int AS n FROM events WHERE session_id = ${dc.id}`)[0].n === 0);
+  check("decline: no slot used", (await sql`SELECT count(*)::int AS n FROM slot_assignments WHERE session_id = ${dc.id}`)[0].n === 0);
+  check("decline: reopening the link shows the declined screen and stores nothing", (await tab(dc).claim()).screen === "declined"
+    && (await sql`SELECT count(*)::int AS n FROM session_clients WHERE session_id = ${dc.id}`)[0].n === 0);
+  check("decline: consenting afterwards is not possible", (await tab(dc).consent()).screen !== "active" && (await sql`SELECT status FROM sessions WHERE id = ${dc.id}`)[0].status === "declined");
+  check("decline after consent is refused (that is a withdrawal)", (await A.decline()).code === 400);
 
   // device test
   await A.event("speaker_tone_start", null, { count: 1 }); await A.event("speaker_tone_stop", null, { count: 1, duration_ms: 2300 });

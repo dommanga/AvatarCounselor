@@ -39,6 +39,23 @@
     .landing ul li { margin-bottom: 8px; }
     /* progress/step indicator: the one content element allowed visual emphasis, per spec */
     .progress { font-size: 17px; font-weight: 700; color: var(--accent); letter-spacing: .01em; margin-bottom: 16px; }
+    .landing.consent { max-width: 720px; }
+    .cdoc { margin: 16px 0; font-size: 15px; line-height: 1.7; }
+    .cdoc h3 { font-size: 16px; margin: 22px 0 6px; }
+    .cdoc p { margin: 0 0 10px; }
+    .cdoc ol { margin: 0 0 16px; padding-left: 22px; }
+    .cdoc ol li { margin-bottom: 6px; }
+    .cdoc .cbasic { border-collapse: collapse; width: 100%; margin-bottom: 14px; font-size: 14px; }
+    .cdoc .cbasic th, .cdoc .cbasic td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; line-height: 1.5; }
+    .cdoc .cbasic th { width: 96px; background: #fbfbfd; font-weight: 700; }
+    .cdoc .cchoice { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
+    .cdoc .cchoice.missing { border-color: var(--live); }
+    .consentbtns { display: flex; gap: 12px; flex-wrap: wrap; }
+    .consentnote { font-size: 14px; background: #f3f8f7; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .consentfloat { position: fixed; top: 12px; right: 16px; z-index: 50; padding: 8px 14px; font-size: 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.12); cursor: pointer; }
+    .consentfloat:hover { background: #f3f8f7; }
+    .consentfloat:disabled { opacity: .6; cursor: default; }
+    .linkbtn { display: inline-block; font-size: 15px; color: var(--accent); text-decoration: underline; }
     .pbox { border: 1px dashed var(--border); border-radius: 8px; background: #fbfbfd; color: var(--muted); font-size: 14px; padding: 14px; margin: 16px 0; }
 
     /* question / dev selectors */
@@ -208,6 +225,8 @@
     <!-- ================= PARTICIPANT VIEW ================= -->
     <!-- Wording comes from src/copy.js: data-copy="key" fills the text of the element. -->
     <div id="participantView" class="view">
+      <!-- floating consent-form download: shown on every screen once the participant has consented -->
+      <button type="button" class="consentfloat hidden" id="p-consentFloat" data-copy="consentFloatBtn"></button>
       <!-- dev nav: persistent stage-jumping bar, visible above every screen once dev mode is on -->
       <div class="devnav hidden" id="p-devNav">
         <span class="devnavlabel">개발자 내비게이션</span>
@@ -225,33 +244,24 @@
         </div>
       </section>
 
-      <!-- electronic consent (placeholder: the consent text comes in a later phase) -->
+      <!-- electronic consent: text and the two choices are rendered from src/consent.js into #p-consentDoc -->
       <section class="screen hidden" id="p-consent">
-        <div class="landing">
+        <div class="landing consent">
           <h2 data-copy="consentTitle"></h2>
-          <div class="pbox" data-copy="consentBody"></div>
+          <div class="cdoc" id="p-consentDoc"></div>
           <div class="evalpanel">
             <div class="evalitem">
-              <div class="qlabel" data-copy="consentWithdrawQ"></div>
-              <div class="choices">
-                <label class="choice"><input type="radio" name="p-withdrawData" value="use"> <span data-copy="consentWithdrawUse"></span></label>
-                <label class="choice"><input type="radio" name="p-withdrawData" value="destroy"> <span data-copy="consentWithdrawDestroy"></span></label>
-              </div>
-            </div>
-            <div class="evalitem">
-              <div class="qlabel" data-copy="consentNotifyQ"></div>
-              <div class="choices">
-                <label class="choice"><input type="radio" name="p-notify" value="yes"> <span data-copy="consentNotifyYes"></span></label>
-                <label class="choice"><input type="radio" name="p-notify" value="no"> <span data-copy="consentNotifyNo"></span></label>
-              </div>
-            </div>
-            <div class="evalitem">
-              <label class="choice"><input type="checkbox" id="p-consentAgree"> <span data-copy="consentAgree"></span></label>
+              <label class="choice"><input type="checkbox" id="p-consentAgree"> <span><span data-copy="consentAgreeBox"></span> <span class="muted" data-copy="consentAgreeRecord"></span></span></label>
             </div>
           </div>
           <p class="muted" data-copy="consentPaymentNote"></p>
-          <button class="primary" id="p-consentBtn" data-copy="consentStart"></button>
+          <p class="consentnote" data-copy="consentDownloadNote"></p>
+          <div class="consentbtns">
+            <button class="primary" id="p-consentBtn" data-copy="consentStart"></button>
+            <button type="button" id="p-declineBtn" data-copy="consentDecline"></button>
+          </div>
           <div class="err" id="p-consentErr"></div>
+          <p><a class="linkbtn" href="/consent.pdf" download="연구참여동의서.pdf" data-copy="consentDownload"></a></p>
         </div>
       </section>
 

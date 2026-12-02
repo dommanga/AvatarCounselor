@@ -2,7 +2,7 @@
 // Static page text is bound with data-copy="key" (plain text) / data-copy-html="key" (markup) in
 // index.html; strings built at runtime are read straight from COPY. Server error messages shown to
 // participants come from here too. Survey items and the consent form text live elsewhere
-// (survey_items.json / the consent text, still a placeholder).
+// (survey_items.json / consent.js).
 
 export const PAYMENT_FORM_URL =
   "https://docs.google.com/forms/d/e/1FAIpQLSctcCGdfGRbwjpHhO0kD006nMBaia8M9pEwwUUAe1RvtuXoVg/viewform?usp=pp_url&entry.57221388=";
@@ -24,22 +24,26 @@ export const COPY = {
     locked_error: ["문제가 생겼습니다", "진행 중 문제가 생겼습니다. 연구자에게 문의해 주세요."],
     other_window: ["다른 창에서 진행 중입니다",
       "이 연구는 다른 창(탭)에서 이미 진행 중입니다. 원래 창에서 계속해 주세요. 원래 창을 이미 닫았다면 1–2분 뒤 이 페이지를 새로고침해 주세요."],
+    declined: ["참여하지 않으셨습니다", "연구 참여에 동의하지 않으셔서 실험을 종료했습니다. 이 링크로 입력하신 자료는 저장되지 않았습니다. 창을 닫으셔도 됩니다."],
     invalid: ["링크를 확인해 주세요", "유효하지 않은 링크입니다. 받으신 링크를 다시 확인하시거나 연구자에게 문의해 주세요."],
   },
 
   // ---------- consent ----------
   consentTitle: "연구 참여 동의",
-  consentBody: "[자리표시] 동의서 본문이 여기에 들어갑니다.",
-  consentWithdrawQ: "연구 참여를 중간에 그만두는 경우, 그때까지 수집된 자료를",
-  consentWithdrawUse: "연구에 사용하는 것에 동의합니다.",
-  consentWithdrawDestroy: "파기해 주시기 바랍니다.",
-  consentNotifyQ: "연구와 관련하여 새로운 정보가 생기면 통보받기를",
-  consentNotifyYes: "원합니다.",
-  consentNotifyNo: "원하지 않습니다.",
-  consentAgree: "위 내용을 읽고 연구 참여에 동의합니다.",
+  consentAgreeBox: "위 내용을 모두 읽고 이해하였으며, 본 연구에 참여하는 것에 동의합니다.",
+  consentAgreeRecord: "(동의 일시는 시스템에 자동 기록됩니다.)",
   consentPaymentNote: "사례비 지급에 필요한 정보는 실험이 끝난 뒤 별도 양식으로 수집할 예정입니다.",
-  consentStart: "참여 시작하기",
-  consentChoicesMissing: "동의 확인과 두 가지 선택 항목에 모두 응답해 주세요.",
+  consentStart: "동의합니다",
+  consentDecline: "동의하지 않습니다",
+  consentDeclineConfirm: "동의하지 않으면 실험이 종료되며, 이 링크로는 다시 참여할 수 없습니다. 입력하신 자료는 저장되지 않습니다. 동의하지 않고 종료할까요?",
+  declineTooLate: "이미 동의가 기록되어 이 방법으로는 종료할 수 없습니다.",
+  consentDownload: "동의서 PDF 다운로드",
+  consentDownloadNote: "동의하시면, 다음 화면부터 화면 오른쪽 위의 [동의서] 버튼으로 언제든지(마지막 화면까지) 동의서를 PDF로 내려받을 수 있습니다. 내려받은 동의서에는 선택하신 항목과 동의 일시가 함께 기록됩니다.",
+  consentFloatBtn: "⬇ 동의서",
+  consentFileName: (participantId) => `연구참여동의서_${participantId}.pdf`,
+  consentPdfFail: (msg) => `동의서를 내려받지 못했습니다 (${msg}). 잠시 후 다시 눌러 주세요.`,
+  consentPdfUnavailable: "동의 기록이 없어 동의서를 만들 수 없습니다.",
+  consentChoicesMissing: "두 가지 선택 항목(§8, §11)에 모두 응답하고 동의 확인란에 체크해 주세요.",
   consentFail: (msg) => `처리하지 못했습니다 (${msg}). 다시 눌러주세요.`,
   slotsExhausted: "배정할 조건이 남아 있지 않습니다. 연구자에게 문의해 주세요.",
   consentRequired: "동의가 필요합니다.",

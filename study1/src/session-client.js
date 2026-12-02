@@ -113,6 +113,7 @@ export function createSessionClient(token, { onAuthError, onBlocked } = {}) {
       screen: { w: screen.width, h: screen.height, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio },
     }),
     consent: (choices) => call("POST", "/api/session/consent", { agree: true, ...choices }),
+    decline: () => call("POST", "/api/session/decline", {}),
     heartbeat: () => call("POST", "/api/session/heartbeat", {}),
     // pagehide: keepalive lets the request outlive the page; lets a new tab take over immediately
     release() {
@@ -125,6 +126,18 @@ export function createSessionClient(token, { onAuthError, onBlocked } = {}) {
     // the spoken feedback (voice condition) as a Blob; sent with the client key, so only this tab gets it
     async feedbackAudio(question_id) {
       const r = await fetch(`/api/session/feedback_audio?question_id=${encodeURIComponent(question_id)}`, { headers: headers() });
+      if (!r.ok) {
+        const data = await r.json().catch(() => ({}));
+        if (r.status === 401) onAuthError?.();
+        if (r.status === 409 || r.status === 410) onBlocked?.(data.screen || "other_window");
+        throw Object.assign(new Error(data.error || `HTTP ${r.status}`), { status: r.status });
+      }
+      return r.blob();
+    },
+
+    // this participant's consent form (PDF) as a Blob
+    async consentPdf() {
+      const r = await fetch("/api/session/consent_pdf", { headers: headers() });
       if (!r.ok) {
         const data = await r.json().catch(() => ({}));
         if (r.status === 401) onAuthError?.();

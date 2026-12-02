@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS slots (
 
 -- One row per issued link token. Lifecycle:
 --   issued -> opened -> consented -> in_progress -> completed | expired | abandoned | locked
+--   opened -> declined (the participant did not consent: the session ends and nothing of it is kept)
 CREATE TABLE IF NOT EXISTS sessions (
   id                uuid PRIMARY KEY,
   participant_id    text NOT NULL UNIQUE,   -- S1-001 (real) / T1-001 (test)
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   is_test           boolean NOT NULL DEFAULT false,
   token_hash        text NOT NULL UNIQUE,   -- sha256 of the link token; the token itself is never stored
   status            text NOT NULL DEFAULT 'issued'
-                    CHECK (status IN ('issued', 'opened', 'consented', 'in_progress', 'completed', 'expired', 'abandoned', 'locked')),
+                    CHECK (status IN ('issued', 'opened', 'consented', 'in_progress', 'completed', 'expired', 'abandoned', 'locked', 'declined')),
   issued_at         timestamptz NOT NULL DEFAULT now(),
   expires_at        timestamptz NOT NULL,   -- only applies before consent
   opened_at         timestamptz,
@@ -257,6 +258,10 @@ CREATE INDEX IF NOT EXISTS audit_log_session_idx ON audit_log (session_id, id);
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS stt_quality text CHECK (stt_quality IN ('none', 'minor', 'severe'));
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS stt_note text;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS stt_judged_at timestamptz;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS consent_version text;  -- version of the consent text the participant agreed to (src/consent.js)
+ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_status_check;
+ALTER TABLE sessions ADD CONSTRAINT sessions_status_check
+  CHECK (status IN ('issued', 'opened', 'consented', 'in_progress', 'completed', 'expired', 'abandoned', 'locked', 'declined'));
 
 -- Purge plans made in /admin: the plan lives here, so the execute call can only name a plan, never a list of sessions.
 CREATE TABLE IF NOT EXISTS purge_plans (

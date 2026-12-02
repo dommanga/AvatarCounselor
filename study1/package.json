@@ -7,7 +7,8 @@
     "@neondatabase/serverless": "^1.2.0",
     "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.11.4",
-    "openai": "^6.8.1"
+    "openai": "^6.8.1",
+    "pdfkit": "^0.21.0"
   },
   "scripts": {
     "db:init": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-init.js",

@@ -3,6 +3,7 @@ import { getToken, createSessionClient } from "./session-client.js";
 import { loadSurveyConfig, renderSurveyBlock } from "./survey.js";
 import { applyOrder } from "./survey-shared.js";
 import { COPY, paymentFormLink } from "./copy.js";
+import { consentHtml } from "./consent.js";
 import { checkEnvironment } from "./env.js";
 import { createVisibilityTracker } from "./visibility.js";
 import { createAnswerRecorder } from "./recorder.js";
@@ -44,6 +45,7 @@ function applyCopy(root) {
 export function initParticipantView(root) {
   const $ = (id) => root.querySelector("#" + id);
   applyCopy(root);
+  $("p-consentDoc").innerHTML = consentHtml({ interactive: true }); // static constants from consent.js, escaped there
   const screens = ["p-nosession", "p-consent", "p-blocked", "p-device", "p-notice", "p-survey", "p-scenario", "p-qguide", "p-question", "p-loading", "p-feedback", "p-voice", "p-debrief", "p-end"].map($);
   const show = (id) => {
     if (id !== "p-voice") voice?.dispose(); // leaving the voice screen stops the audio
@@ -92,6 +94,8 @@ export function initParticipantView(root) {
   function enter(st) {
     session = st;
     isTest = !!st.is_test;
+    if (st.participant_id) participantId = st.participant_id;
+    $("p-consentFloat").classList.toggle("hidden", !(st.screen === "active" || st.screen === "completed")); // consented
     if (st.screen === "completed") { // debriefing / completion screen of a finished session
       participantId = st.participant_id;
       return resume(st.resume_to);
@@ -116,6 +120,7 @@ export function initParticipantView(root) {
   function showBlocked(screen) {
     const [title, text] = COPY.blocked[screen] || COPY.blocked.locked;
     finished = true; // nothing left to protect from an accidental close
+    $("p-consentFloat").classList.add("hidden");
     clearInterval(heartbeat);
     stopTracker();
     cleanupQuestion();
@@ -148,12 +153,31 @@ export function initParticipantView(root) {
     });
   }
 
+  $("p-consentFloat").addEventListener("click", async () => {
+    const btn = $("p-consentFloat");
+    btn.disabled = true;
+    try {
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await client.consentPdf()), download: COPY.consentFileName(participantId ?? "") });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    } catch (e) {
+      if (!BLOCKED_STATUS.includes(e.status)) alert(COPY.consentPdfFail(e.message));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $("p-bootRetry").addEventListener("click", () => location.reload());
 
   $("p-consentBtn").addEventListener("click", async () => {
     const btn = $("p-consentBtn");
     const picked = (name) => root.querySelector(`input[name="${name}"]:checked`)?.value;
     const choices = { withdraw_data: picked("p-withdrawData"), notify: picked("p-notify") };
+    for (const [key, v] of [["withdrawData", choices.withdraw_data], ["notify", choices.notify]]) {
+      $("p-consentDoc").querySelector(`[data-choice="${key}"]`).classList.toggle("missing", !v);
+    }
     if (!$("p-consentAgree").checked || !choices.withdraw_data || !choices.notify) {
       $("p-consentErr").textContent = COPY.consentChoicesMissing;
       return;
@@ -165,6 +189,22 @@ export function initParticipantView(root) {
     } catch (e) {
       if (BLOCKED_STATUS.includes(e.status)) return;
       $("p-consentErr").textContent = e.status === 503 ? e.message : COPY.consentFail(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("p-declineBtn").addEventListener("click", async () => {
+    if (!confirm(COPY.consentDeclineConfirm)) return;
+    const btn = $("p-declineBtn");
+    btn.disabled = true;
+    $("p-consentErr").textContent = "";
+    try {
+      await client.decline();
+      showBlocked("declined");
+    } catch (e) {
+      if (BLOCKED_STATUS.includes(e.status)) return;
+      $("p-consentErr").textContent = COPY.consentFail(e.message);
     } finally {
       btn.disabled = false;
     }

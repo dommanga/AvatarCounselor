@@ -21,7 +21,7 @@ const fromLocalInput = (v) => new Date(`${v}:00+09:00`).toISOString();
 
 const STATUS = {
   issued: ["미접속", "gray"], opened: ["접속", "gray"], expired: ["만료", "gray"], consented: ["진행 중", "blue"], in_progress: ["진행 중", "blue"],
-  completed: ["완료", "green"], locked: ["잠김", "red"], abandoned: ["이탈", "red"],
+  completed: ["완료", "green"], locked: ["잠김", "red"], abandoned: ["이탈", "red"], declined: ["동의 거부", "gray"],
 };
 const badge = (text, cls) => `<span class="badge b-${cls}">${esc(text)}</span>`;
 const statusBadge = (st) => badge(...STATUS[st] ?? [st, "gray"]);
@@ -137,7 +137,7 @@ const COLS = [
   { key: "stance", label: "stance", cond: true, cell: (r) => esc(STANCE[r.stance] ?? "") },
   { key: "modality", label: "modality", cond: true, cell: (r) => esc(r.modality ?? "") },
 ];
-const STATUS_FILTERS = [["", "상태 전체"], ["issued", "미접속"], ["opened", "접속(동의 전)"], ["expired", "만료"], ["active", "진행 중"], ["completed", "완료"], ["locked", "잠김"], ["abandoned", "이탈"]];
+const STATUS_FILTERS = [["", "상태 전체"], ["issued", "미접속"], ["opened", "접속(동의 전)"], ["expired", "만료"], ["active", "진행 중"], ["completed", "완료"], ["locked", "잠김"], ["abandoned", "이탈"], ["declined", "동의 거부"]];
 const QUICK = { unopened: "issued", active: "active", locked: "locked", done: "completed" };
 const statusOk = (r, f) => !f || (f === "active" ? ["consented", "in_progress"].includes(r.status) : r.status === f);
 

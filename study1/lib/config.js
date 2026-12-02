@@ -13,8 +13,8 @@ export const CLIENT_STALE_MS = 90_000;       // no heartbeat for this long = tha
 export const ANSWER_PENDING_STALE_MS = 120_000; // a 'pending' feedback row older than this was orphaned by a dead function
 
 // Answer timing (sent to the page; snapshotted per session).
-export const THINK_TIME_MS = 40_000;          // thinking time before recording starts automatically
-export const ANSWER_MAX_MS = 120_000;         // the answer is submitted automatically at this length
+export const THINK_TIME_MS = 30_000;          // thinking time before recording starts automatically
+export const ANSWER_MAX_MS = 90_000;         // the answer is submitted automatically at this length
 // The feedback is revealed at max(ready, answer submitted + FEEDBACK_MIN_WAIT_MS): the wait counts from the moment
 // the server confirmed the answer, not from the start of the loading screen. 0 = reveal as soon as it is ready.
 // (How long it was actually held back, and the ready / reveal times, are recorded per session: feedback_timing.)

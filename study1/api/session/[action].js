@@ -5,6 +5,7 @@
 //   POST /api/session/heartbeat | release
 //   POST /api/session/consent    { agree: true, withdraw_data: use|destroy, notify: yes|no }
 //                                -> assigns the condition, then same payload as state
+//   POST /api/session/decline    {} -> the participant does not consent: the session ends, nothing is kept (before consent only)
 //   POST /api/session/event      { id, type, question_id?, client_ts, data? }
 //   POST /api/session/survey     { phase: pre|mid|post, block, answers }   one block (re-submitting overwrites)
 //   POST /api/session/segment    { question_id, attempt, seq, text, client_ts }   finalized STT segment
@@ -16,6 +17,7 @@
 //   GET  /api/session/feedback?question_id   -> { state: none|pending|done|error, feedback? }
 //                                (voice condition: never the text; pending until the audio is stored)
 //   GET  /api/session/feedback_audio?question_id   the spoken feedback (mp3) of a voice session, from private Blob
+//   GET  /api/session/consent_pdf   this participant's consent form (their choices + consent time) as a PDF
 //   POST /api/session/debrief    { kind: shown|confirmed, id, client_ts }   after completion
 // The stance never leaves the server for real sessions (test sessions get it for dev mode).
 
@@ -28,11 +30,12 @@ import { SURVEY, PHASES, findBlock, blockHasConditional, CONDITION_SOURCE_IDS, v
 import * as C from "../../lib/config.js";
 import { blobPrefix } from "../../lib/config.js";
 import {
-  ACTIVE, screenFor, sweep, claim, consent, grantRetry, savedTranscript, touchStatement, idleTooLong,
+  ACTIVE, screenFor, sweep, claim, consent, decline, grantRetry, savedTranscript, touchStatement, idleTooLong,
   afterEndStatements, lockSession, meaningfulLength, currentAttempt, CONSENT_WITHDRAW_DATA, CONSENT_NOTIFY,
 } from "../../lib/lifecycle.js";
 import { QUESTIONS, LAST_QUESTION, QUESTION_SEQUENCE } from "../../src/questions.js";
 import { COPY } from "../../src/copy.js";
+import { buildConsentPdf } from "../../lib/consent-pdf.js";
 import { normalizeForTts, synthesize, withTtsRetries, mp3DurationSeconds } from "../../lib/tts.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,6 +51,7 @@ const ROUTES = {
   "POST heartbeat": [heartbeat, "client"],
   "POST release": [release, "client"],
   "POST consent": [consentRoute, "client"],
+  "POST decline": [declineRoute, "client"],
   "POST event": [event, "active"],
   "POST survey": [survey, "active"],
   "POST answer": [answer, "active"],
@@ -55,6 +59,7 @@ const ROUTES = {
   "GET feedback_audio": [feedbackAudio, "active"],
   "POST segment": [segment, "active"],
   "POST audio": [audio, "active"],
+  "GET consent_pdf": [consentPdf, "client"], // also after completion, on every screen once consented
   "POST debrief": [debrief, "client"], // after completion: the session is no longer 'active'
 };
 
@@ -106,6 +111,7 @@ async function payload(s) {
   const resume_to = await resumeTarget(s, answers, surveys);
   return {
     ...base,
+    participant_id: s.participant_id,
     modality: s.modality,
     attempt: currentAttempt(s) + (resume_to.reanswer ? 1 : 0),
     resume_to,
@@ -219,6 +225,23 @@ async function consentRoute(req, res, s) {
   const r = await consent(s.id, { withdraw_data, notify });
   if (r.exhausted) return res.status(503).json({ error: COPY.slotsExhausted, screen: "consent" });
   return res.status(200).json(await payload(await reload(s.id)));
+}
+
+async function consentPdf(req, res, s) {
+  if (!s.consented_at) return res.status(404).json({ error: COPY.consentPdfUnavailable });
+  const pdf = await buildConsentPdf({
+    participantId: s.participant_id, consentedAt: s.consented_at, version: s.consent_version ?? undefined, withdraw_data: s.consent_withdraw_data, notify: s.consent_notify,
+  });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(COPY.consentFileName(s.participant_id))}`);
+  return res.status(200).end(pdf);
+}
+
+async function declineRoute(req, res, s) {
+  const r = await decline(s.id);
+  if (!r.declined) return res.status(400).json({ error: COPY.declineTooLate });
+  return res.status(200).json({ screen: "declined" });
 }
 
 // ---------- activity ----------

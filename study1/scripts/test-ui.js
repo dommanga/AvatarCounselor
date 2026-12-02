@@ -3,7 +3,7 @@
 // mic and SpeechRecognition is stubbed; the feedback is a real LLM call. Checks the participant flow and that
 // every survey block renders as defined in survey_items.json (item order, groups, anchors, bold, inputs).
 //   npm run test:ui -- --host <neon endpoint id of the dev branch> [--full] [--audio]
-//   --full   also lets the 40 s thinking time run out (auto start) and the 2 min answer limit (auto submit)
+//   --full   also lets the thinking time (THINK_TIME_MS) run out (auto start) and the answer limit (ANSWER_MAX_MS) pass (auto submit)
 //   --audio  upload the recorded chunks (needs Blob credentials in the environment); they are purged afterwards
 // The voice-condition part (section D) needs ELEVENLABS_API_KEY and Blob credentials, otherwise it is skipped.
 // Chrome: CHROME_PATH, default the macOS install.
@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { THINK_TIME_MS, ANSWER_MAX_MS } from "../lib/config.js";
 import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({ options: { full: { type: "boolean", default: false }, audio: { type: "boolean", default: false }, "admin-only": { type: "boolean", default: false } } });
@@ -588,7 +589,8 @@ try {
   await p.click("p-qguideStart");
   await p.waitFor(p.screen("p-question"), 5000, "question screen");
   const think0 = await p.ev(`document.getElementById("p-thinkTime").textContent`);
-  check("the countdown starts when the question appears (still 40 after 3.5 s on the instructions)", /^(40|39)초$/.test(think0), think0);
+  const thinkSec = THINK_TIME_MS / 1000;
+  check(`the countdown starts when the question appears (still ${thinkSec} after 3.5 s on the instructions)`, new RegExp(`^(${thinkSec}|${thinkSec - 1})초$`).test(think0), think0);
   const qs = await p.ev(`({ text: document.getElementById("p-questionText").textContent, visible: document.getElementById("p-question").innerText,
     label: !!document.querySelector("#p-question .who"), hint: !!document.getElementById("p-questionHint"), icons: document.querySelectorAll("#participantView img, #participantView svg, #participantView canvas").length })`);
   check("question screen: only the question in its box — no coach label or icon, no hint line", qs.text === QUESTIONS.q2 && !qs.label && !qs.hint && qs.icons === 0 && !qs.visible.includes("AI 코치"));
@@ -619,8 +621,8 @@ try {
   if (args.full) {
     const t0 = Date.now();
     await p.waitFor(`!document.getElementById("p-answering").classList.contains("hidden")`, 60000, "auto-started answer");
-    check("auto start when the thinking time ends (about 40 s)", Date.now() - t0 > 30000, `${Math.round((Date.now() - t0) / 1000)} s`);
-    await sleep(125000); // past the 2 minute limit: submitted by itself
+    check(`auto start when the thinking time ends (about ${THINK_TIME_MS / 1000} s)`, Date.now() - t0 > THINK_TIME_MS - 10_000, `${Math.round((Date.now() - t0) / 1000)} s`);
+    await sleep(ANSWER_MAX_MS + 5000); // past the answer limit: submitted by itself
   } else {
     await p.click("p-startBtn");
     await p.waitFor(`!document.getElementById("p-answering").classList.contains("hidden")`, 10000, "answering panel");

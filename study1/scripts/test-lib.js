@@ -56,6 +56,7 @@ export function createHarness() {
     const T = {
       key,
       claim: () => call("POST", "claim", { user_agent: "test", screen: { w: 1440, h: 900, vw: 1200, vh: 800, dpr: 2 } }),
+      decline: () => call("POST", "decline", {}),
       consent: (choices = { withdraw_data: "use", notify: "no" }) => call("POST", "consent", { agree: true, ...choices }),
       release: () => call("POST", "release", {}),
       event: (type, question_id = null, data) =>
@@ -64,6 +65,7 @@ export function createHarness() {
       segment: (question_id, attempt, seq, text) => call("POST", "segment", { question_id, attempt, seq, text, client_ts: Date.now() }),
       answer: (body) => call("POST", "answer", { question_id: "q2", ...body }),
       feedback: (question_id = "q2") => call("GET", "feedback", undefined, { question_id }),
+      consentPdf: () => call("GET", "consent_pdf"),
       feedbackAudio: (question_id = "q2") => call("GET", "feedback_audio", undefined, { question_id }),
       debrief: (kind) => call("POST", "debrief", { kind, id: crypto.randomUUID(), client_ts: Date.now() }),
       audio: (question_id, attempt, seq, bytes) =>

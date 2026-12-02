@@ -6,9 +6,10 @@ import { db, withTransaction } from "./db.js";
 import * as C from "./config.js";
 import { configSnapshot } from "./snapshot.js";
 import { SURVEY, buildSurveyOrder } from "./survey.js";
+import { CONSENT } from "../src/consent.js";
 
 export const ACTIVE = ["consented", "in_progress"];
-export const ENDED = ["completed", "expired", "abandoned", "locked"];
+export const ENDED = ["completed", "expired", "abandoned", "locked", "declined"];
 
 // Which screen the participant page shows for a status. A lock caused by a technical failure (an
 // empty answer after the re-answer chance) gets its own screen.
@@ -16,7 +17,7 @@ export function screenFor(status, lockReason = null) {
   if (status === "issued" || status === "opened") return "consent";
   if (ACTIVE.includes(status)) return "active";
   if (status === "locked" && (lockReason === "empty_answer" || lockReason === "tts_error")) return "locked_error";
-  return status; // completed | expired | abandoned | locked
+  return status; // completed | expired | abandoned | locked | declined
 }
 
 export const CONSENT_WITHDRAW_DATA = ["use", "destroy"];
@@ -147,13 +148,31 @@ export async function consent(sessionId, choices) {
     await c.query(`
       UPDATE sessions SET status = 'consented', consented_at = now(), last_activity_at = now(), updated_at = now(),
              stance = $2, modality = $3, current_stage = 'device_test', config = $4, survey_version = $5,
-             consent_withdraw_data = $6, consent_notify = $7, survey_order = $8
+             consent_withdraw_data = $6, consent_notify = $7, survey_order = $8, consent_version = $9
       WHERE id = $1`, [s.id, stance, modality, JSON.stringify(configSnapshot(stance, modality)), SURVEY.version ?? null,
-                       choices.withdraw_data, choices.notify, JSON.stringify(buildSurveyOrder())]);
+                       choices.withdraw_data, choices.notify, JSON.stringify(buildSurveyOrder()), CONSENT.version]);
     await c.query("INSERT INTO events (id, session_id, type) VALUES ($1, $2, 'consented')", [crypto.randomUUID(), s.id]);
-    await c.query("INSERT INTO audit_log (actor, action, session_id, detail) VALUES ('system', 'consented', $1, $2)",
-      [s.id, JSON.stringify({ stance, modality, is_test: s.is_test, ...choices })]);
+    await c.query(`INSERT INTO audit_log (actor, action, session_id, detail) VALUES ('system', 'consented', $1,
+      $2::jsonb || jsonb_build_object('consented_at_kst', to_char(now() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS')))`,
+      [s.id, JSON.stringify({ stance, modality, is_test: s.is_test, consent_version: CONSENT.version, ...choices })]);
     return { status: "consented", assigned: true };
+  });
+}
+
+// The participant did not agree: the session ends and what the page collected before (tab claims, events) is
+// deleted. Only the participant id, the status and an audit entry remain, so the link cannot be used again.
+// -> { status, declined }
+export async function decline(sessionId) {
+  return withTransaction(async (c) => {
+    const { rows: [s] } = await c.query("SELECT * FROM sessions WHERE id = $1 FOR UPDATE", [sessionId]);
+    if (!s) throw new Error("session not found");
+    if (s.status !== "opened") return { status: s.status, declined: false }; // after consent it is a withdrawal, not a refusal
+    await c.query("DELETE FROM events WHERE session_id = $1", [s.id]);
+    await c.query("DELETE FROM session_clients WHERE session_id = $1", [s.id]);
+    await c.query(`UPDATE sessions SET status = 'declined', ended_at = now(), active_client_key = NULL, client_released = true,
+                   current_stage = 'consent', updated_at = now() WHERE id = $1`, [s.id]);
+    await c.query("INSERT INTO audit_log (actor, action, session_id) VALUES ('system', 'declined', $1)", [s.id]);
+    return { status: "declined", declined: true };
   });
 }
 
