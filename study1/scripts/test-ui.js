@@ -4,6 +4,7 @@
 // every survey block renders as defined in survey_items.json (item order, groups, anchors, bold, inputs).
 //   npm run test:ui -- --host <neon endpoint id of the dev branch> [--full] [--audio]
 //   --full   also lets the thinking time (THINK_TIME_MS) run out (auto start) and the answer limit (ANSWER_MAX_MS) pass (auto submit)
+//   --skip-admin  leave out the /admin section (G)
 //   --audio  upload the recorded chunks (needs Blob credentials in the environment); they are purged afterwards
 // The voice-condition part (section D) needs ELEVENLABS_API_KEY and Blob credentials, otherwise it is skipped.
 // Chrome: CHROME_PATH, default the macOS install.
@@ -15,9 +16,10 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { THINK_TIME_MS, ANSWER_MAX_MS } from "../lib/config.js";
+import { consentVersionLabel } from "../src/consent.js";
 import { parseArgs } from "node:util";
 
-const { values: args } = parseArgs({ options: { full: { type: "boolean", default: false }, audio: { type: "boolean", default: false }, "admin-only": { type: "boolean", default: false } } });
+const { values: args } = parseArgs({ options: { full: { type: "boolean", default: false }, audio: { type: "boolean", default: false }, "admin-only": { type: "boolean", default: false }, "skip-admin": { type: "boolean", default: false } } });
 process.env.AUDIO_UPLOAD_ENABLED = args.audio ? "true" : "false"; // read by lib/config.js at import time
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -291,9 +293,28 @@ async function toQuestion(p, token, sessionId) {
   await p.send("Page.navigate", { url: `http://localhost:${PORT}/s/${token}` });
   await p.waitFor(p.screen("p-consent"), 20000, "consent screen");
   check("tab title is 면접 연습 and no 'AI 면접 코치' header on the page", (await p.ev(`document.title`)) === "면접 연습" && !(await p.ev(`document.body.innerText.includes("AI 면접 코치")`)));
+  // consent screen: version label on top, no pdf hyperlink, the download note, no floating button yet
+  check("consent screen: version label at the top left, no PDF hyperlink, floating [동의서] still hidden", (await p.ev(`document.querySelector("#p-consentDoc .cver")?.textContent`)) === consentVersionLabel()
+    && !(await p.ev(`!!document.querySelector('#p-consent a[href*=".pdf"], #p-consent a[download]')`)) && (await p.ev(`document.getElementById("p-consentFloat").classList.contains("hidden")`)));
+  check("consent screen: the note says the file downloads on [동의합니다] and later from the top right", (await p.ev(`document.querySelector("#p-consent .consentnote").textContent`)) === COPY.consentDownloadNote
+    && /동의합니다.*내려받아집니다/.test(COPY.consentDownloadNote) && /오른쪽 위/.test(COPY.consentDownloadNote));
+  const dl = fs.mkdtempSync(path.join(os.tmpdir(), "study1-dl-"));
+  await p.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl }).catch(() => p.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: dl }));
+  const [{ participant_id: dlPid }] = await sql`SELECT participant_id FROM sessions WHERE id = ${sessionId}`;
+  const dlFile = path.join(dl, COPY.consentFileName(dlPid));
+  const gotFile = async () => { for (let i = 0; i < 50; i++) { if (fs.existsSync(dlFile) && fs.statSync(dlFile).size > 1000) return fs.readFileSync(dlFile); await sleep(200); } return null; };
   await p.ev(`document.querySelector('input[name="p-withdrawData"][value="use"]').click(); document.querySelector('input[name="p-notify"][value="yes"]').click(); document.getElementById("p-consentAgree").click();`);
   await p.click("p-consentBtn");
   await p.waitFor(p.screen("p-device"), 20000, "device test");
+  const first = await gotFile();
+  check("[동의합니다]: the consent is recorded and the form downloads at once (연구참여동의서_<참가자번호>.pdf)", !!first && first.subarray(0, 5).toString() === "%PDF-",
+    first ? `${first.length} bytes` : "no file");
+  check("after consent: the floating [동의서] button is shown", !(await p.ev(`document.getElementById("p-consentFloat").classList.contains("hidden")`))
+    && (await p.ev(`document.getElementById("p-consentFloat").textContent`)) === COPY.consentFloatBtn);
+  fs.rmSync(dlFile, { force: true });
+  await p.click("p-consentFloat");
+  const again = await gotFile();
+  check("the floating [동의서] button downloads the form again", !!again && again.subarray(0, 5).toString() === "%PDF-", again ? `${again.length} bytes` : "no file");
   await sql`UPDATE sessions SET modality = 'text' WHERE id = ${sessionId}`; // flow B is the text condition; its cell came from the slot sequence
   // speaker: the chime repeats until [정지]; going on is possible only after stopping
   check("speaker wording", (await p.ev(`document.querySelector("#p-spkStep p").textContent`)) === COPY.speakerGuide);
@@ -322,7 +343,7 @@ try {
   check("every wording key the page uses exists in copy.js", missingCopy.length === 0, missingCopy.map((m) => m.key).join(", "));
 
   // ---------- G: /admin ----------
-  {
+  if (!args["skip-admin"]) {
     const { lockSession } = await import("../lib/lifecycle.js");
     const { paymentFormLink } = await import("../src/copy.js");
     const adminStart = new Date().toISOString();

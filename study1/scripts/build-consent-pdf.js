@@ -1,5 +1,5 @@
-// Builds consent.pdf, the blank copy of the consent form shown on the consent screen (before the participant has
-// chosen anything), from the text in src/consent.js. Re-run after changing the consent text or the approval number:
+// Builds consent.pdf, a blank copy of the consent form (no choices, no participant), from the text in src/consent.js.
+// The consent screen no longer links to it (participants get their own copy); kept for the IRB file. Re-run after changing the text:
 //   node scripts/build-consent-pdf.js
 // After consent, participants download their own copy (choices + consent time) from /api/session/consent_pdf.
 

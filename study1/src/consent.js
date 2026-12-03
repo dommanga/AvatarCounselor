@@ -67,7 +67,7 @@ export const CONSENT = {
             ["destroy", "참여를 중단하는 경우, 그 시점까지 수집된 연구 데이터를 사용하지 않고 파기해 주기를 원합니다."],
           ],
         },
-        "또한 행정 절차를 위하여 귀하로부터 개인정보 (성명, 학번, 생년월일, 연락처, 은행 계좌 정보)를 수집하며, 최대한 비밀 유지가 이루어질 예정입니다. 행정 절차가 완료되면 수집된 개인정보를 모두 파기할 예정입니다. 연구의 결과가 출판될 경우 귀하의 신원은 비밀 상태로 유지될 것입니다.",
+        "또한 사례비 지급을 위한 행정 절차를 위하여 귀하로부터 개인정보(성명, 연락처, 생년월일, 주소, 신분증 사본, 은행 계좌 정보, 교내 구성원의 경우 소속과 학번, 외부인의 경우 통장 사본과 이메일)를 별도의 양식으로 수집하며, 최대한 비밀 유지가 이루어질 예정입니다. 행정 절차가 완료되면 수집된 개인정보를 모두 파기할 예정입니다. 연구의 결과가 출판될 경우 귀하의 신원은 비밀 상태로 유지될 것입니다.",
       ],
     },
     {
@@ -112,16 +112,18 @@ export const CONSENT = {
   agreeRecordNote: "동의 일시는 시스템에 자동 기록됩니다.",
 };
 
+// "동의서 v1.0": small label at the top of the screen and in every page header of the PDF; the version is the one stored with the consent
+export const consentVersionLabel = (version = CONSENT.version) => `동의서 ${version}`;
+
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// The explanation + form text as HTML. interactive: radio buttons for the two choices (consent screen);
-// otherwise the options are listed with an empty circle (the PDF copy).
-export function consentHtml({ interactive }) {
+// The explanation + form text as HTML for the consent screen (the two choices are radio buttons).
+// The PDF (lib/consent-pdf.js) is laid out separately but takes every sentence from CONSENT too.
+export function consentHtml() {
   const c = CONSENT, r = c.researcher;
-  const out = [];
+  const out = [`<div class="cver">${esc(consentVersionLabel())}</div>`];
   out.push(`<table class="cbasic">
     <tr><th>승인번호</th><td>${esc(c.approvalNo)}</td></tr>
-    <tr><th>동의서 버전</th><td>${esc(c.version)}</td></tr>
     <tr><th>연구과제명</th><td>${esc(c.project)}</td></tr>
     <tr><th>연구책임자</th><td>${esc(r.name)} (${esc(r.dept)} ${esc(r.rank)}, ${esc(r.field)})<br>
       전화번호: ${esc(r.tel)} · 이메일: ${esc(r.email)}<br>
@@ -132,9 +134,8 @@ export function consentHtml({ interactive }) {
     out.push(`<h3>${s.no}. ${esc(s.title)}</h3>`);
     for (const b of s.blocks) {
       if (typeof b === "string") { out.push(`<p>${esc(b)}</p>`); continue; }
-      out.push(`<div class="cchoice" data-choice="${b.choice}"><div class="choices">${b.options.map(([v, t]) => interactive
-        ? `<label class="choice"><input type="radio" name="${b.name}" value="${v}"> <span>${esc(t)}</span></label>`
-        : `<div class="opt">○ ${esc(t)}</div>`).join("")}</div></div>`);
+      out.push(`<div class="cchoice" data-choice="${b.choice}"><div class="choices">${b.options.map(([v, t]) =>
+        `<label class="choice"><input type="radio" name="${b.name}" value="${v}"> <span>${esc(t)}</span></label>`).join("")}</div></div>`);
     }
   }
   out.push(`<h3>${esc(c.confirmTitle)}</h3><ol>${c.confirmations.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>`);

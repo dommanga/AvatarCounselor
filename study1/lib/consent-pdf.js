@@ -5,7 +5,7 @@
 
 import fs from "node:fs";
 import PDFDocument from "pdfkit";
-import { CONSENT } from "../src/consent.js";
+import { CONSENT, consentVersionLabel } from "../src/consent.js";
 
 const FONT = fs.readFileSync(new URL("./fonts/NanumGothic-Regular.ttf", import.meta.url));
 const BOLD = fs.readFileSync(new URL("./fonts/NanumGothic-Bold.ttf", import.meta.url));
@@ -18,7 +18,7 @@ const kst = (d) => new Intl.DateTimeFormat("ko-KR", {
 export function buildConsentPdf(choices) {
   return new Promise((resolve, reject) => {
     const c = CONSENT, r = c.researcher;
-    const doc = new PDFDocument({ size: "A4", margins: { top: 56, bottom: 56, left: 52, right: 52 }, font: FONT, info: { Title: c.title } });
+    const doc = new PDFDocument({ size: "A4", margins: { top: 56, bottom: 56, left: 52, right: 52 }, bufferPages: true, font: FONT, info: { Title: c.title } });
     const chunks = [];
     doc.on("data", (b) => chunks.push(b));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
@@ -37,7 +37,6 @@ export function buildConsentPdf(choices) {
     // basic information table
     const rows = [
       ["승인번호", c.approvalNo],
-      ["동의서 버전", choices?.version ?? c.version],
       ["연구과제명", c.project],
       ["연구책임자", `${r.name} (${r.dept} ${r.rank}, ${r.field})\n전화번호: ${r.tel} · 이메일: ${r.email}\n실무자 ${r.staff}: ${r.staffTel} · ${r.staffEmail}`],
     ];
@@ -93,6 +92,13 @@ export function buildConsentPdf(choices) {
     doc.rect(X, y0, W, bh).stroke("#444");
     doc.fillColor("#111").font("bold").fontSize(10).text(agree, X + 10, y0 + 9, { width: W - 20 });
     doc.font("body").fontSize(9.5).text(note, X + 10, doc.y + 4, { width: W - 20 });
+
+    // page header on every page: "동의서 v1.0" (the version this participant agreed to), small and grey, top left
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      doc.font("body").fontSize(8).fillColor("#888").text(consentVersionLabel(choices?.version ?? c.version), X, 28, { lineBreak: false });
+    }
     doc.end();
   });
 }

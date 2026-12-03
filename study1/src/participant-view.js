@@ -45,7 +45,7 @@ function applyCopy(root) {
 export function initParticipantView(root) {
   const $ = (id) => root.querySelector("#" + id);
   applyCopy(root);
-  $("p-consentDoc").innerHTML = consentHtml({ interactive: true }); // static constants from consent.js, escaped there
+  $("p-consentDoc").innerHTML = consentHtml(); // static constants from consent.js, escaped there
   const screens = ["p-nosession", "p-consent", "p-blocked", "p-device", "p-notice", "p-survey", "p-scenario", "p-qguide", "p-question", "p-loading", "p-feedback", "p-voice", "p-debrief", "p-end"].map($);
   const show = (id) => {
     if (id !== "p-voice") voice?.dispose(); // leaving the voice screen stops the audio
@@ -153,15 +153,20 @@ export function initParticipantView(root) {
     });
   }
 
+  // this participant's consent form (their choices + consent time) as a file download
+  async function downloadConsentPdf() {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await client.consentPdf()), download: COPY.consentFileName(participantId ?? "") });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  }
+
   $("p-consentFloat").addEventListener("click", async () => {
     const btn = $("p-consentFloat");
     btn.disabled = true;
     try {
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await client.consentPdf()), download: COPY.consentFileName(participantId ?? "") });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      await downloadConsentPdf();
     } catch (e) {
       if (!BLOCKED_STATUS.includes(e.status)) alert(COPY.consentPdfFail(e.message));
     } finally {
@@ -186,6 +191,8 @@ export function initParticipantView(root) {
     $("p-consentErr").textContent = "";
     try {
       enter(await client.consent(choices));
+      // the consent is recorded: hand over the form with it (a failure must not hold up the study; [동의서] at the top retries)
+      downloadConsentPdf().catch((e) => console.warn("consent pdf:", e.message));
     } catch (e) {
       if (BLOCKED_STATUS.includes(e.status)) return;
       $("p-consentErr").textContent = e.status === 503 ? e.message : COPY.consentFail(e.message);

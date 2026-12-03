@@ -4,6 +4,8 @@
 // participants come from here too. Survey items and the consent form text live elsewhere
 // (survey_items.json / consent.js).
 
+import { CONSENT } from "./consent.js";
+
 export const PAYMENT_FORM_URL =
   "https://docs.google.com/forms/d/e/1FAIpQLSctcCGdfGRbwjpHhO0kD006nMBaia8M9pEwwUUAe1RvtuXoVg/viewform?usp=pp_url&entry.57221388=";
 export const paymentFormLink = (participantId) => PAYMENT_FORM_URL + encodeURIComponent(participantId);
@@ -30,15 +32,14 @@ export const COPY = {
 
   // ---------- consent ----------
   consentTitle: "연구 참여 동의",
-  consentAgreeBox: "위 내용을 모두 읽고 이해하였으며, 본 연구에 참여하는 것에 동의합니다.",
-  consentAgreeRecord: "(동의 일시는 시스템에 자동 기록됩니다.)",
+  consentAgreeBox: CONSENT.agreeText,                       // same sentences as the PDF (consent.js)
+  consentAgreeRecord: `(${CONSENT.agreeRecordNote})`,
   consentPaymentNote: "사례비 지급에 필요한 정보는 실험이 끝난 뒤 별도 양식으로 수집할 예정입니다.",
   consentStart: "동의합니다",
   consentDecline: "동의하지 않습니다",
   consentDeclineConfirm: "동의하지 않으면 실험이 종료되며, 이 링크로는 다시 참여할 수 없습니다. 입력하신 자료는 저장되지 않습니다. 동의하지 않고 종료할까요?",
   declineTooLate: "이미 동의가 기록되어 이 방법으로는 종료할 수 없습니다.",
-  consentDownload: "동의서 PDF 다운로드",
-  consentDownloadNote: "동의하시면, 다음 화면부터 화면 오른쪽 위의 [동의서] 버튼으로 언제든지(마지막 화면까지) 동의서를 PDF로 내려받을 수 있습니다. 내려받은 동의서에는 선택하신 항목과 동의 일시가 함께 기록됩니다.",
+  consentDownloadNote: "[동의합니다]를 누르면 동의가 기록됨과 동시에 동의서 파일(PDF)이 내려받아집니다. 이후에는 화면 오른쪽 위의 [동의서] 버튼으로 언제든지(마지막 화면까지) 다시 내려받을 수 있습니다. 내려받은 동의서에는 선택하신 항목과 동의 일시가 함께 기록됩니다.",
   consentFloatBtn: "⬇ 동의서",
   consentFileName: (participantId) => `연구참여동의서_${participantId}.pdf`,
   consentPdfFail: (msg) => `동의서를 내려받지 못했습니다 (${msg}). 잠시 후 다시 눌러 주세요.`,

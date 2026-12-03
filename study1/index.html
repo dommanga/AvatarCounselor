@@ -55,7 +55,7 @@
     .consentfloat { position: fixed; top: 12px; right: 16px; z-index: 50; padding: 8px 14px; font-size: 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.12); cursor: pointer; }
     .consentfloat:hover { background: #f3f8f7; }
     .consentfloat:disabled { opacity: .6; cursor: default; }
-    .linkbtn { display: inline-block; font-size: 15px; color: var(--accent); text-decoration: underline; }
+    .cver { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
     .pbox { border: 1px dashed var(--border); border-radius: 8px; background: #fbfbfd; color: var(--muted); font-size: 14px; padding: 14px; margin: 16px 0; }
 
     /* question / dev selectors */
@@ -264,7 +264,6 @@
             <button type="button" id="p-declineBtn" data-copy="consentDecline"></button>
           </div>
           <div class="err" id="p-consentErr"></div>
-          <p><a class="linkbtn" href="/consent.pdf" download="연구참여동의서.pdf" data-copy="consentDownload"></a></p>
         </div>
       </section>
 

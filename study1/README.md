@@ -27,7 +27,7 @@ researcher's spreadsheet.
 - All participant-facing text is in `src/copy.js` (static page text is bound with `data-copy`, lists with `data-copy-list`).
   The question text the LLM receives is `QUESTIONS` (src/questions.js); the hint shown under it (`COPY.questionHints`)
   is screen-only and test-flow checks that it never reaches an LLM request. Survey items:
-  `survey_items.json`. Consent text: `src/consent.js` (approval no. is a dummy until issued); the downloadable copy `consent.pdf` is built from it with `node scripts/build-consent-pdf.js`.
+  `survey_items.json`. Consent text: `src/consent.js` (approval no. is a dummy until issued); each participant gets their own copy (`GET /api/session/consent_pdf`, choices + consent time) when they agree and from the [동의서] button; a blank `consent.pdf` for the IRB file is built with `node scripts/build-consent-pdf.js`.
 - Timing values are in `lib/config.js` (`THINK_TIME_MS`, `ANSWER_MAX_MS`, `FEEDBACK_MIN_WAIT_MS`, `LOADING_TIMEOUT_MS`,
   `AUDIO_CHUNK_MS`) and are copied into each session's `config` snapshot.
 - The feedback is revealed at `max(ready, answer submitted + FEEDBACK_MIN_WAIT_MS)` (the answer counts from the server's
