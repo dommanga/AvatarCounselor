@@ -370,7 +370,7 @@ $("issueForm").addEventListener("submit", async (e) => {
     const test = $("iTest").checked;
     const r = await api("POST", "issue", {
       n: Number($("iN").value), batch: $("iBatch").value.trim(), expires: fromLocalInput($("iExpires").value), test,
-      ...(test && { stance: $("iStance").value, modality: $("iModality").value, mode: $("iMode").value }), base_url: location.origin,
+      ...(test && { stance: $("iStance").value, modality: $("iModality").value, mode: $("iMode").value, share: $("iShare").checked }), base_url: location.origin,
     });
     state.issued = r;
     $("issueNote").textContent = "이 화면을 벗어나면 링크를 다시 볼 수 없습니다";

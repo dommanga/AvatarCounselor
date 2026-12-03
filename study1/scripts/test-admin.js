@@ -6,6 +6,7 @@
 import crypto from "crypto";
 import { SURVEY } from "../lib/survey.js";
 import { lockSession } from "../lib/lifecycle.js";
+import { PILOT_SHARE_BASE } from "../lib/issue.js";
 import { toCsv, issuedCsv } from "../src/admin-csv.js";
 import { requireTestDb } from "./cli.js";
 import { createHarness, fill } from "./test-lib.js";
@@ -71,6 +72,24 @@ try {
     && (await H.tab({ token: real.rows[0].link.split("/s/")[1] }).claim()).code === 200);
   const tbl = (await get("participants")).participants;
   check("participants table lists the issued rows", [...iss.rows, ...real.rows].every((r) => tbl.some((p) => p.participant_id === r.participant_id)));
+  // pilot share links: the share parameter after the path; a stand-in value, so the real one never reaches the test output
+  const realShare = process.env.PILOT_SHARE_PARAM;
+  process.env.PILOT_SHARE_PARAM = "https://example.vercel.app?_vercel_share=TestShareValue123"; // the whole link, as Vercel shows it
+  try {
+    const sh = await post("issue", { n: 1, batch: "TESTADM", test: true, stance: "direct", modality: "text", share: true, base_url: "https://x.example" });
+    for (const r of await sql`SELECT id FROM sessions WHERE participant_id = ${sh.rows?.[0]?.participant_id ?? ""}`) H.created.push(r.id);
+    check("share link: branch address, /s/<token> first, then ?_vercel_share=<value> (taken out of a whole share link)", sh.code === 200 && sh.share === true
+      && new RegExp(`^${PILOT_SHARE_BASE.replace(/[.]/g, "\\.")}/s/[A-Za-z0-9_-]+\\?_vercel_share=TestShareValue123$`).test(sh.rows[0].link));
+    check("share link: the token in it authenticates", (await H.tab({ token: sh.rows[0].link.split("/s/")[1].split("?")[0] }).claim()).code === 200);
+    const before = (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id = 'TESTADM'`)[0].n;
+    const shReal = await post("issue", { n: 1, batch: "TESTADM", share: true });
+    delete process.env.PILOT_SHARE_PARAM;
+    const shNone = await post("issue", { n: 1, batch: "TESTADM", test: true, stance: "direct", modality: "text", share: true });
+    check("share link: refused for real sessions and without PILOT_SHARE_PARAM, before anything is issued", shReal.code === 400 && shNone.code === 400
+      && (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id = 'TESTADM'`)[0].n === before);
+  } finally {
+    if (realShare === undefined) delete process.env.PILOT_SHARE_PARAM; else process.env.PILOT_SHARE_PARAM = realShare;
+  }
   const csv = issuedCsv(iss.rows);
   check("CSV: header + one line per row, link intact", csv.split(/\r?\n/).filter(Boolean).length === 3 && csv.split(/\r?\n/)[0] === "participant_id,link" && csv.includes(iss.rows[1].link));
   check("CSV escapes commas and quotes", toCsv([{ a: 'x,"y"', b: "z" }], ["a", "b"]).includes('"x,""y""",z'));

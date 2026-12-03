@@ -11,6 +11,24 @@ import { CONDITIONS } from "../src/questions.js";
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 
+// Pilot links go through the Vercel shareable link of the coaching-agent branch, so people without a Vercel login can open
+// the protected Preview. The share parameter must come after the path (/s/<token>?_vercel_share=…); the other order does not
+// pass the protection. Its value is read from PILOT_SHARE_PARAM (study1/.env.local; on Vercel a Preview environment variable)
+// and never stored or logged: it appears only in the returned links.
+export const PILOT_SHARE_BASE = "https://study1-git-coaching-agent-leejm21-postechacks-projects.vercel.app";
+// PILOT_SHARE_PARAM may hold the bare value or the whole share link Vercel shows (https://…?_vercel_share=<value>).
+export function shareValue() {
+  const raw = (process.env.PILOT_SHARE_PARAM || "").trim();
+  if (!raw) throw bad("PILOT_SHARE_PARAM이 설정되어 있지 않습니다 (로컬: study1/.env.local, Vercel: Preview 환경 변수).");
+  let v = raw;
+  if (/^https?:\/\//.test(raw)) { try { v = new URL(raw).searchParams.get("_vercel_share") || ""; } catch { v = ""; } }
+  if (!/^[A-Za-z0-9_-]{8,}$/.test(v)) throw bad("PILOT_SHARE_PARAM에서 공유 값을 읽지 못했습니다 (값 또는 _vercel_share가 들어 있는 공유 링크 전체).");
+  return v;
+}
+export function shareLink(token) {
+  return `${PILOT_SHARE_BASE}/s/${token}?_vercel_share=${shareValue()}`;
+}
+
 // n: how many; batch: e.g. W1; expires: Date | ISO string | null (default: Sunday 23:59:59 KST of this week);
 // test: a test session (T1-xxx, preset stance + modality, no slot); actor: 'script' | 'admin'
 // mode: 'full' | 'short' (pilot: question guide -> question -> self-rating -> feedback -> end; test sessions only)

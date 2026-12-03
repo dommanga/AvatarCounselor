@@ -11,7 +11,7 @@
 // No personal data in or out: participant ids, token states, conditions, progress records.
 
 import { requireResearcher } from "../../lib/auth.js";
-import { issueTokens } from "../../lib/issue.js";
+import { issueTokens, shareLink, shareValue } from "../../lib/issue.js";
 import { weekEndKST } from "../../lib/lifecycle.js";
 import * as A from "../../lib/admin.js";
 import * as D from "../../lib/admin-data.js";
@@ -35,9 +35,12 @@ const ROUTES = {
   "GET issue_defaults": async () => ({ expires_at: weekEndKST().toISOString() }),
   "POST issue": async (req) => {
     const b = req.body || {};
+    if (b.share && !b.test) throw Object.assign(new Error("공유 링크는 테스트 토큰에만 쓸 수 있습니다."), { status: 400 });
+    if (b.share) shareValue(); // PILOT_SHARE_PARAM missing or unreadable: refuse before anything is issued
     const r = await issueTokens({ n: b.n, batch: b.batch, expires: b.expires || null, test: !!b.test, stance: b.stance || null, modality: b.modality || null, mode: b.mode || "full", actor: "admin" });
     const base = linkBase(b, req);
-    return { expires_at: r.expires_at, test: r.test, mode: r.mode, rows: r.rows.map((x) => ({ participant_id: x.participant_id, link: `${base}/s/${x.token}` })) };
+    return { expires_at: r.expires_at, test: r.test, mode: r.mode, share: !!b.share,
+      rows: r.rows.map((x) => ({ participant_id: x.participant_id, link: b.share ? shareLink(x.token) : `${base}/s/${x.token}` })) };
   },
   "POST extend": async (req) => A.extendExpiry({ ...req.body, id: needId(req.body?.id) }),
   "POST resume": async (req) => A.resumeSession({ ...req.body, id: needId(req.body?.id) }),
