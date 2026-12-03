@@ -33,7 +33,6 @@ export const COPY = {
   // ---------- consent ----------
   consentTitle: "연구 참여 동의",
   consentAgreeBox: CONSENT.agreeText,                       // same sentences as the PDF (consent.js)
-  consentAgreeRecord: `(${CONSENT.agreeRecordNote})`,
   consentPaymentNote: "사례비 지급에 필요한 정보는 실험이 끝난 뒤 별도 양식으로 수집할 예정입니다.",
   consentStart: "동의합니다",
   consentDecline: "동의하지 않습니다",

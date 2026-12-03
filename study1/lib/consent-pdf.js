@@ -84,14 +84,14 @@ export function buildConsentPdf(choices) {
 
     // agreement box
     const agree = `${choices ? "■" : "□"} ${c.agreeText}`;
-    const note = choices ? `동의 일시: ${kst(choices.consentedAt)} (한국 표준시) · 참가자 번호: ${choices.participantId}` : `(${c.agreeRecordNote})`;
+    const note = choices ? `동의 일시: ${kst(choices.consentedAt)} (한국 표준시) · 참가자 번호: ${choices.participantId}` : ""; // the blank copy has no record line
     doc.font("bold").fontSize(10);
-    const bh = doc.heightOfString(agree, { width: W - 20 }) + doc.heightOfString(note, { width: W - 20 }) + 24;
+    const bh = doc.heightOfString(agree, { width: W - 20 }) + (note ? doc.heightOfString(note, { width: W - 20 }) + 6 : 0) + 18;
     room(bh);
     const y0 = doc.y;
     doc.rect(X, y0, W, bh).stroke("#444");
     doc.fillColor("#111").font("bold").fontSize(10).text(agree, X + 10, y0 + 9, { width: W - 20 });
-    doc.font("body").fontSize(9.5).text(note, X + 10, doc.y + 4, { width: W - 20 });
+    if (note) doc.font("body").fontSize(9.5).text(note, X + 10, doc.y + 4, { width: W - 20 });
 
     // page header on every page: "동의서 v1.0" (the version this participant agreed to), small and grey, top left
     const range = doc.bufferedPageRange();
