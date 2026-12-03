@@ -6,7 +6,7 @@
 export const CONSENT = {
   title: "인간대상연구 피험자 동의서",
   version: "v1.0", // stored with every consent (sessions.consent_version); bump it whenever the text changes
-  approvalNo: "PIRB-2026-E035", // TODO: dummy until the IRB approval number is issued
+  approvalNo: "", // TODO: dummy until the IRB approval number is issued
   project: "AI 코칭 에이전트의 언어적·비언어적 피드백 전달 방식에 대한 사용자 경험 탐구",
   researcher: {
     name: "조은경", dept: "컴퓨터공학과", rank: "교수", field: "Health and HCI",
