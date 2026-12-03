@@ -1,0 +1,30 @@
+--- v3.1/stage1.md	2026-12-03 15:59:36
++++ v3.2/stage1.md	2026-12-03 16:15:15
+@@ -20,6 +20,7 @@
+ does not get a higher rating for being longer.
+ 
+ # RATING SCALE
++Each rating includes everything required for the ratings below it.
+ Rate each element 1 to 5. A rating applies when the condition listed for it is met by
+ what the transcript says.
+ 
+@@ -28,7 +29,7 @@
+    starts with what the candidate did.
+ 2  Names only a role, activity or background; no problem or circumstance that called for
+    action.
+-3  States a specific problem, request or circumstance that prompted what the candidate did.
++3  States a specific problem or circumstance that prompted what the candidate did.
+ 4  As 3, and says in concrete terms why it mattered: a consequence or constraint such as
+    a deadline, the people or things affected, or what would be lost.
+ 5  As 4, and makes clear that taking this on was the candidate's own initiative: they
+@@ -42,8 +43,8 @@
+ 3  One or two concrete actions the candidate took themselves.
+ 4  Three or more concrete actions of different kinds, concrete enough to picture what was
+    done, with whom and how.
+-5  As 4, and states why the candidate chose at least one of these actions, in terms of the
+-   situation: the evidence, constraint or goal that led to it.
++5  As 4, and states what one of these choices was based on: something the candidate
++   found out, observed or was constrained by, and the action they chose because of it.
+ 
+ RESULT
+ 1  States no outcome.

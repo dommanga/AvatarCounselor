@@ -95,3 +95,23 @@ the Stage 1 meaning. Two proposals, selectable by the comparison scripts only (t
 "v3.1"`, one short label per element and score; (b) `labels: "none", quote: true`, score plus the Stage 1 quote. Diff:
 `v3.1/pipeline.js.diff`. The Stage 2 example line "Assessment: SITUATION 3 (specific) ..." stays as it is (not changed).
 Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/v3.1 --out study1/prompts.js` (after approval).
+
+## v3.2 (candidate, NOT in the app until the researcher approves) — Phase 7b-1d, sentence defects only
+Why: the v3.1 example check (each example rated with itself left out) showed three defects in the wording. Only these are
+fixed; it is not a fit to the 10 researcher ratings, and after v3.2 the next step is the pilot out-of-sample check whatever
+the in-sample numbers are. (Note on v3.1: SITUATION 5 is the candidate's own initiative, as recorded above.)
+1. Ladder rule: "Each rating includes everything required for the ratings below it." added as the first line of RATING
+   SCALE (example 1's SITUATION was rated 5 although its 4 is not met). Result of the example check: it does not remove the
+   skip for Terra (example 1 S still 5/5/5, quoting the initiative sentence); GPT-4o 4/3/4.
+2. SITUATION 3: "request" removed, back to v3's terms: "States a specific problem or circumstance that prompted what the
+   candidate did." (Terra read example 3's "행사를 맡게 된" as a request and rated it 3.) Example check: example 3 back to 2/1/2.
+3. TASK_AND_ACTION 5: "As 4, and states what one of these choices was based on: something the candidate found out, observed
+   or was constrained by, and the action they chose because of it." (v3.1's "evidence, constraint or goal" was read widely.)
+Examples unchanged from v3.1 (1: 3/4/4, 2: 4/5/5, 3: 2/1/2).
+Stage 2: `v3.2/` = v1 stage2 files (byte-identical); `v3.2b/` = the same files with only the example's "Assessment:" line in
+format (b) (score + quote, no label); stance instructions identical (`v3.2b/stage2.v1-to-v3.2b.diff`). Which Stage 2 label
+format goes to the app ((a) `labels: "v3.1"` with `v3.2/`, or (b) `labels: "none"` + quote with `v3.2b/`) is the
+researcher's choice from the blind report `~/dev/study1-model-compare/20261203-071714/report.html`.
+Pilot rating sheet: `--rubric v3.2` (`experiment/calibration/rubric_v3.2.csv`).
+Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/<v3.2 or v3.2b> --out study1/prompts.js`, and set
+`labels` (and `quote` for (b)) in `CFG` of `study1/lib/pipeline.js` (after approval).

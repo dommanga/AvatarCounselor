@@ -4,6 +4,10 @@
 //   npm run model-compare                            plan only: calls and estimated cost, nothing is spent
 //   npm run model-compare -- --run [--answers a,b] [--resume <dir>] [--out <dir>]
 //   npm run model-compare -- --mock                  offline fake model, to look at the report (no API calls)
+//   npm run model-compare -- --run --prompts v3.2 --only gpt-6.1-terra@none --answers p1_q2,p2_q2 --variants a=v3.2:v3.1,b=v3.2b:none
+//                                                    Phase 7b-1d: Stage 2 label variants of one model. Variant = <name>=<prompt folder for Stage 2>:<labels>
+//                                                    (labels as in lib/pipeline.js buildContext; "none" also passes the Stage 1 quote). Stage 1 comes
+//                                                    from --prompts and is run once per answer, shared by every variant; the report blinds the variants.
 // Inputs: src/corpus.js q2 answers (researcher_made) + ../experiment/inputs/pilot_q2.json (pilot_real, optional).
 // Same prompts, tie-breaking, temperatures (Stage 1 = 0, Stage 2 = 0.3), retry and timeout as lib/llm.js; only the model
 // (and reasoning effort) changes. Every API call's full parameters are recorded in results.json.
@@ -27,7 +31,7 @@ import { QUESTIONS, CONDITIONS } from "../src/questions.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({ options: {
   probe: { type: "boolean" }, run: { type: "boolean" }, mock: { type: "boolean" },
-  answers: { type: "string" }, prompts: { type: "string" }, only: { type: "string" }, resume: { type: "string" }, out: { type: "string" }, pilot: { type: "string" },
+  answers: { type: "string" }, prompts: { type: "string" }, only: { type: "string" }, resume: { type: "string" }, out: { type: "string" }, pilot: { type: "string" }, variants: { type: "string" },
 } });
 const ROOT = path.join(os.homedir(), "dev", "study1-model-compare");
 const PROBE_FILE = path.join(ROOT, "probe.json");
@@ -41,6 +45,12 @@ const loadPrompts = () => {
   return { STAGE1: rd("stage1.md"), STAGE2: Object.fromEntries(CONDITIONS.map((c) => [c, rd(`stage2_${c}.md`)])) };
 };
 const { STAGE1, STAGE2 } = loadPrompts();
+const VARIANTS = (args.variants || "").split(",").filter(Boolean).map((v) => {
+  const [id, rest] = v.split("="), [folder, labels] = (rest || "").split(":");
+  const dir = path.resolve(HERE, "../../experiment/prompts", folder === "v1" ? "" : folder);
+  const rd = (f) => fs.readFileSync(path.join(dir, f), "utf8").trimEnd();
+  return { id, folder, labels, ctx: labels === "none" ? { labels, quote: true } : { labels }, STAGE2: Object.fromEntries(CONDITIONS.map((c) => [c, rd(`stage2_${c}.md`)])) };
+});
 const SESSIONS = 180; // 30 blocks x 6 cells (lib/config.js SLOT_BLOCKS); one Stage 1 + one Stage 2 per session (Q2 only)
 
 // USD per 1M tokens. Source: OpenAI model pages (developers.openai.com/api/docs/models/<id>), checked 2026-11-30.
@@ -215,19 +225,27 @@ function stage1Run(call, transcript) {
   return r;
 }
 
+const stage1Shared = new Map(); // variants of one model share Stage 1: base config id|answer -> promise of the two runs
+async function runStage1(cfg, a) {
+  const prompt1 = STAGE1.replace("<<QUESTION>>", () => QUESTIONS.q2).replace("<<TRANSCRIPT>>", () => a.transcript);
+  const stage1 = [];
+  for (let i = 0; i < 2; i++) stage1.push(stage1Run(await callModel(cfg, prompt1, cfg.temperature?.stage1, "s1"), a.transcript));
+  return stage1;
+}
+
 async function runOne(cfg, a) {
   const question = QUESTIONS.q2;
-  const prompt1 = STAGE1.replace("<<QUESTION>>", () => question).replace("<<TRANSCRIPT>>", () => a.transcript);
-  const t1 = cfg.temperature?.stage1;
-  const stage1 = [];
-  for (let i = 0; i < 2; i++) stage1.push(stage1Run(await callModel(cfg, prompt1, t1, "s1"), a.transcript));
+  const v = cfg.variant ? VARIANTS.find((x) => x.id === cfg.variant) : null;
+  const key = `${cfg.base_id || cfg.id}|${a.id}`;
+  if (!v || !stage1Shared.has(key)) stage1Shared.set(key, runStage1(cfg, a));
+  const stage1 = await stage1Shared.get(key);
   const ctxRun = stage1.findIndex((r) => r.parsed); // first parseable run feeds Stage 2
   const stage2 = {};
   for (const stance of CONDITIONS) {
     if (ctxRun < 0) { stage2[stance] = { ok: false, skipped: true, error: "Stage 1 결과를 읽을 수 없어 건너뜀" }; continue; }
     const s = stage1[ctxRun];
-    const context = buildContext(question, a.transcript, s.strong, s.weak, s.scores);
-    const call = await callModel(cfg, STAGE2[stance].replace("<<CONTEXT>>", () => context), cfg.temperature?.stage2, "s2");
+    const context = buildContext(question, a.transcript, s.strong, s.weak, s.scores, v?.ctx);
+    const call = await callModel(cfg, (v ? v.STAGE2 : STAGE2)[stance].replace("<<CONTEXT>>", () => context), cfg.temperature?.stage2, "s2");
     if (call.ok) {
       call.feedback = extractFeedback(call.text);
       call.chars = [...call.feedback].length;
@@ -331,7 +349,11 @@ async function main() {
   if (args.probe) { await probe(); return; }
   const resolved = resolveConfigs(loadProbe());
   const only = args.only ? new Set(args.only.split(",")) : null;
-  const configs = only ? resolved.configs.filter((c) => only.has(c.id)) : resolved.configs;
+  let configs = only ? resolved.configs.filter((c) => only.has(c.id)) : resolved.configs;
+  if (VARIANTS.length) {
+    if (configs.length !== 1) { console.error("--variants는 모델 설정 하나(--only)와 함께 씁니다."); process.exit(1); }
+    configs = VARIANTS.map((v) => ({ ...configs[0], base_id: configs[0].id, id: `${configs[0].id} [${v.id}: Stage 2 ${v.folder}, labels ${v.labels}]`, variant: v.id }));
+  }
   const excluded = only ? resolved.excluded.filter((x) => only.has(x.id)) : resolved.excluded;
   const { answers, pilot } = loadAnswers();
   if (!answers.length) { console.error("답변이 없습니다."); process.exit(1); }
@@ -348,7 +370,8 @@ async function main() {
   if (prev && prev.meta.prompt_version !== PROMPT_VERSION) { console.error(`이어하려는 결과는 프롬프트 ${prev.meta.prompt_version}로 만들어졌습니다. --prompts ${prev.meta.prompt_version}로 실행하세요.`); process.exit(1); }
   const results = {
     meta: { started_at: prev?.meta.started_at || new Date().toISOString(), mock: !!args.mock, prompt_version: PROMPT_VERSION, baseline: BASELINE, stage1_temperature: STAGE1_TEMP, stage2_temperature: STAGE2_TEMP,
-      llm_settings: LLM, estimate: est, sessions_assumed: SESSIONS, pilot_answers: pilot, prompts_sha256: { stage1: sha(STAGE1), ...Object.fromEntries(CONDITIONS.map((c) => [`stage2_${c}`, sha(STAGE2[c])])) } },
+      llm_settings: LLM, estimate: est, sessions_assumed: SESSIONS, pilot_answers: pilot, prompts_sha256: { stage1: sha(STAGE1), ...Object.fromEntries(CONDITIONS.map((c) => [`stage2_${c}`, sha(STAGE2[c])])) },
+      variants: VARIANTS.length ? VARIANTS.map((v) => ({ id: v.id, stage2_folder: v.folder, labels: v.labels, context_opts: v.ctx, stage2_sha256: Object.fromEntries(CONDITIONS.map((c) => [c, sha(v.STAGE2[c])])) })) : null },
     configs, excluded, answers, records: (prev?.records || []).filter((r) => [...r.stage1, ...Object.values(r.stage2)].every((c) => c.ok)), // failed records are run again
     stats: null,
   };

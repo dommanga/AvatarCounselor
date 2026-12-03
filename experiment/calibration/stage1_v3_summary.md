@@ -42,3 +42,14 @@ the old definitions), Terra effort none, 3 runs; v3 re-run in the same batch (te
 Strength / weakness (10 answers x 3): v3 strong S 57 / TA 27 / R 17 %, weak 23 / 27 / 50 %;
 v3.1 strong S 40 / TA 50 / R 10 % (flag: R <= 10 %), weak 30 / 20 / 50 %. Score 5 on TA: v3 5/30, v3.1 15/30.
 Raw runs: `~/dev/study1-model-compare/calibration-20261203-070036/`, `selection-20261203-070036/`.
+
+## v3.2 reference re-run (Phase 7b-1d; not used to change the rubric)
+Same 10 answers and researcher ratings (made with the v3 rubric), Terra effort none, 3 runs, v3 / v3.1 / v3.2 in one batch.
+| version | S exact / diff | TA exact / diff | R exact / diff | all exact / within 1 / diff / MAE |
+|---|---|---|---|---|
+| v3   | 50% / +0.57 | 67% / +0.33 | 77% / -0.23 | 64% / 98% / +0.22 / 0.38 |
+| v3.1 | 53% / +0.37 | 60% / +0.50 | 73% / -0.27 | 62% / 93% / +0.20 / 0.44 |
+| v3.2 | 57% / +0.27 | 60% / +0.47 | 80% / -0.20 | 66% / 94% / +0.18 / 0.40 |
+Strength / weakness (10 x 3): v3 strong S 53 / TA 30 / R 17 %, weak 23 / 27 / 50 %; v3.1 strong 43 / 47 / 10 %, weak
+27 / 20 / 53 %; v3.2 strong 43 / 47 / 10 % (flag R <= 10 %), weak 30 / 20 / 50 %. TA score 5: v3 6, v3.1 13, v3.2 11 of 30.
+Raw: `~/dev/study1-model-compare/calibration-20261203-071632/`, `selection-20261203-071632/`.
