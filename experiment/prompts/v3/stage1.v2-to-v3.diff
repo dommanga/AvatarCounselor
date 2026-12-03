@@ -1,5 +1,5 @@
 --- v2/stage1.md	2026-12-01 09:52:45
-+++ v3/stage1.md	2026-12-02 11:04:17
++++ v3/stage1.md	2026-12-03 15:08:57
 @@ -12,6 +12,13 @@
  TASK_AND_ACTION  What the candidate was responsible for, and what they did.
  RESULT           What came of what they did.
@@ -53,7 +53,7 @@
 +   the process").
 +3  One or two concrete actions the candidate took themselves.
 +4  Three or more concrete actions of different kinds, concrete enough to picture what was
-+   done, with whom and how. Repeating or keeping up the same action is not a different kind.
++   done, with whom and how.
 +5  As 4, and states a decision the candidate made and the reason for it (choosing among
 +   options, deciding on an approach, changing direction when something was not working).
  

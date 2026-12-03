@@ -43,7 +43,7 @@ TASK_AND_ACTION
    the process").
 3  One or two concrete actions the candidate took themselves.
 4  Three or more concrete actions of different kinds, concrete enough to picture what was
-   done, with whom and how. Repeating or keeping up the same action is not a different kind.
+   done, with whom and how.
 5  As 4, and states a decision the candidate made and the reason for it (choosing among
    options, deciding on an approach, changing direction when something was not working).
 

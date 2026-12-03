@@ -61,8 +61,9 @@ Change (Stage 1 only; Stage 2 is byte-identical to v1, including every stance in
 - Examples: example 1 is a new answer (전공 책 나눔, not in the corpus or the rating set) rated 3/4/4, with RESULT 4 from
   (b) only; example 2 (budget) stays 5/5/5 with quotes that now show the decision and its reason and both (a) and (b);
   example 3 stays 2/1/2 ("많이 배웠습니다" is not a specific reflection).
-- One sentence beyond the researcher's text, as a reading of "종류가 서로 다른": repeating or keeping up the same action
-  is not a different kind (carried over from v2).
+- No sentence beyond the researcher's text: a draft carried over v2's "repeating or keeping up the same action is not a
+  different kind"; the researcher removed it (restricting sentences read as hard-coding). The re-rating sheet was made
+  before the removal, so its rubric tab still shows that sentence.
 Researcher re-rating of the same 10 answers with the v3 rubric: sheet "Study1 Q2 calibration v3 rater1 20261202-110617"
 (rubric tab first). Out-of-sample decision: `experiment/calibration/out_of_sample_plan.md`.
 Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/v3 --out study1/prompts.js` (after approval).

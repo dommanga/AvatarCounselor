@@ -9,7 +9,7 @@ SITUATION,5,"As 4, and gives in concrete terms the context needed to follow it (
 TASK_AND_ACTION,1,"States no action by the candidate (only feelings, effort, or things that happened without the candidate doing them).","본인의 행동을 말하지 않음 (감정, 노력, 저절로 일어난 일만)."
 TASK_AND_ACTION,2,"States actions only in general terms or in a single phrase (""worked hard"", ""organized the process"").","행동을 일반적인 표현이나 한 구절로만 말함 (""열심히 했다"", ""프로세스를 정리했다"")."
 TASK_AND_ACTION,3,One or two concrete actions the candidate took themselves.,본인이 직접 한 구체적 행동 1–2개.
-TASK_AND_ACTION,4,"Three or more concrete actions of different kinds, concrete enough to picture what was done, with whom and how. Repeating or keeping up the same action is not a different kind.","종류가 서로 다른 구체적 행동 3개 이상. 무엇을, 누구와, 어떻게 했는지 그려질 정도로 구체적. (같은 행동을 반복하거나 계속한 것은 다른 종류로 세지 않음)"
+TASK_AND_ACTION,4,"Three or more concrete actions of different kinds, concrete enough to picture what was done, with whom and how.","종류가 서로 다른 구체적 행동 3개 이상. 무엇을, 누구와, 어떻게 했는지 그려질 정도로 구체적."
 TASK_AND_ACTION,5,"As 4, and states a decision the candidate made and the reason for it (choosing among options, deciding on an approach, changing direction when something was not working).","4에 더해, 본인이 내린 결정과 그 근거를 말함 (여러 방법 중 선택, 접근 방식 결정, 잘 안 될 때 방향 전환 등)."
 RESULT,1,States no outcome.,결과를 말하지 않음.
 RESULT,2,"Only a general statement that it went well, was finished or was useful; an outcome stated with uncertainty; or an outcome with no stated link to what the candidate did.","잘 됐다, 끝났다, 유용했다 같은 일반적 진술만 있거나, 결과가 불확실하게 표현되거나, 본인 행동과의 연결이 없음."
