@@ -31,3 +31,14 @@ Flag (share >= 60% or <= 10%): v3 strong = SITUATION 60%. Reference, researcher'
 strong S 3 / TA 5 / R 2, weak S 3 / TA 3 / R 4 (of 10). Terra v3 picks the researcher's strength in 6/10 answers, the
 weakness in 8/10, both in 5/10.
 Raw runs: `~/dev/study1-model-compare/selection-20261203-061132/results.json` (script `study1/scripts/stage1-selection-dist.js`).
+
+## v3.1 reference re-run (Phase 7b-1c; not used to change the rubric)
+Same 10 answers, same researcher ratings (made with the **v3** rubric, so SITUATION 5 and TASK_AND_ACTION 5 were rated under
+the old definitions), Terra effort none, 3 runs; v3 re-run in the same batch (temperature 0 is not fully deterministic).
+| version | S exact / diff | TA exact / diff | R exact / diff | all exact / within 1 / diff / MAE |
+|---|---|---|---|---|
+| v3   | 60% / +0.47 | 67% / +0.33 | 73% / -0.27 | 67% / 98% / +0.18 / 0.36 |
+| v3.1 | 57% / +0.33 | 57% / +0.53 | 80% / -0.20 | 64% / 93% / +0.22 / 0.42 |
+Strength / weakness (10 answers x 3): v3 strong S 57 / TA 27 / R 17 %, weak 23 / 27 / 50 %;
+v3.1 strong S 40 / TA 50 / R 10 % (flag: R <= 10 %), weak 30 / 20 / 50 %. Score 5 on TA: v3 5/30, v3.1 15/30.
+Raw runs: `~/dev/study1-model-compare/calibration-20261203-070036/`, `selection-20261203-070036/`.

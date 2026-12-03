@@ -1,0 +1,41 @@
+--- v3/stage1.md	2026-12-03 15:51:48
++++ v3.1/stage1.md	2026-12-03 15:59:36
+@@ -28,13 +28,11 @@
+    starts with what the candidate did.
+ 2  Names only a role, activity or background; no problem or circumstance that called for
+    action.
+-3  States a concrete problem or circumstance that called for action, but does not say why
+-   it mattered.
+-4  As 3, and says in concrete terms why the problem mattered: a consequence or constraint
+-   such as a deadline, the people or things affected, or what would be lost.
+-5  As 4, and gives in concrete terms the context needed to follow it (when or where it
+-   happened, and who was involved), so that a listener hearing it for the first time can
+-   follow the situation.
++3  States a specific problem, request or circumstance that prompted what the candidate did.
++4  As 3, and says in concrete terms why it mattered: a consequence or constraint such as
++   a deadline, the people or things affected, or what would be lost.
++5  As 4, and makes clear that taking this on was the candidate's own initiative: they
++   took it on of their own accord, or went beyond what their role required.
+ 
+ TASK_AND_ACTION
+ 1  States no action by the candidate (only feelings, effort, or things that happened
+@@ -44,8 +42,8 @@
+ 3  One or two concrete actions the candidate took themselves.
+ 4  Three or more concrete actions of different kinds, concrete enough to picture what was
+    done, with whom and how.
+-5  As 4, and states a decision the candidate made and the reason for it (choosing among
+-   options, deciding on an approach, changing direction when something was not working).
++5  As 4, and states why the candidate chose at least one of these actions, in terms of the
++   situation: the evidence, constraint or goal that led to it.
+ 
+ RESULT
+ 1  States no outcome.
+@@ -107,7 +105,7 @@
+ 
+ Output:
+ {
+-  "SITUATION":       {"rating": 5, "quote": "제가 3학년 때 학생회 총무를 맡았는데 학교 지원금이 줄면서 축제 예산을 30퍼센트 정도 줄여야 했습니다 두 학과가 서로 자기네 행사는 예산을 그대로 유지해야 한다고 주장해서"},
++  "SITUATION":       {"rating": 4, "quote": "학교 지원금이 줄면서 축제 예산을 30퍼센트 정도 줄여야 했습니다 두 학과가 서로 자기네 행사는 예산을 그대로 유지해야 한다고 주장해서"},
+   "TASK_AND_ACTION": {"rating": 5, "quote": "최근 3년치 참가 인원과 피드백 자료를 뽑아서 한 행사가 쓴 예산에 비해 참가자가 훨씬 적다는 것을 보여줬습니다 그리고 참가자 1명당 드는 비용을 기준으로 예산을 다시 나누자고 제안했고 예산이 줄어드는 팀에는 대신 공동 스폰서 자리를 하나 제안했습니다"},
+   "RESULT":          {"rating": 5, "quote": "행사 후 설문 만족도가 전년도보다 높은 87퍼센트로 나왔습니다 저는 이때 긴장된 결정일수록 원칙을 두고 다투기보다 공동의 데이터에 근거하면 더 빨리 풀린다는 것을 배웠습니다"}
+ }

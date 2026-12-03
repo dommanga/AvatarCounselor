@@ -67,3 +67,31 @@ Change (Stage 1 only; Stage 2 is byte-identical to v1, including every stance in
 Researcher re-rating of the same 10 answers with the v3 rubric: sheet "Study1 Q2 calibration v3 rater1 20261202-110617"
 (rubric tab first). Out-of-sample decision: `experiment/calibration/out_of_sample_plan.md`.
 Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/v3 --out study1/prompts.js` (after approval).
+
+## v3.1 (candidate, NOT in the app until the researcher approves) — Phase 7b-1c, the last in-sample revision
+Why: v3's researcher re-rating showed where its conditions were read differently by the model (SITUATION 3/4/5 and
+TASK_AND_ACTION 5; `experiment/calibration/stage1_v3_summary.md`). This is the last revision made after seeing the same 10
+answers; whatever v3.1 scores on them, the next step is the pilot out-of-sample check (`out_of_sample_plan.md`, unchanged:
+exact agreement >= 65 % and mean difference within +-0.4).
+Principle of the revision: each score condition says, as a plain statement, what has to be there for that score. The changed
+lines add no "does not count" sentence and no count condition.
+Change (Stage 1 only; Stage 2 is byte-identical to v1, including every stance instruction):
+- SITUATION 3 = a specific problem, request or circumstance that prompted what the candidate did; 4 = why it mattered
+  (consequence or constraint), as in v3 without "but does not say why it mattered"; 5 = taking it on was the candidate's own
+  initiative (of their own accord, or beyond what their role required). Reason for 5: Q2 asks about something the candidate
+  led, so the top SITUATION score is whether the answer shows the candidate took the matter on by themselves. v3's 5 ("context
+  a first-time listener needs") is gone; the model granted it almost whenever 4 was met.
+- TASK_AND_ACTION 5 = why the candidate chose at least one of the actions, in terms of the situation (the evidence,
+  constraint or goal that led to it). v3's 5 named "a decision and its reason" with examples of kinds of decisions.
+- RESULT and SITUATION 1-2, TASK_AND_ACTION 1-4: as v3.
+- Removed sentences: only the replaced lines themselves (v3 S3's "but does not say why it mattered", S5's "so that a listener
+  hearing it for the first time can follow the situation", TA5's list of decision kinds). v3 had no other SITUATION-specific
+  sentence and no connective ("그래서") sentence at TA5 (that was in v2_try1).
+- Examples: example 2's SITUATION 5 -> 4 (the budget problem and its constraint are stated, but the candidate acts as the
+  treasurer, i.e. within the role; no own initiative is stated). Example 1 stays 3/4/4 (its "제가 정리해 보기로 했습니다" is
+  initiative, but 5 needs 4 first); example 3 stays 2/1/2.
+Stage 2 score labels (`study1/lib/pipeline.js` buildContext): the generic labels ("4=specific and developed") no longer match
+the Stage 1 meaning. Two proposals, selectable by the comparison scripts only (the app's default is unchanged): (a) `labels:
+"v3.1"`, one short label per element and score; (b) `labels: "none", quote: true`, score plus the Stage 1 quote. Diff:
+`v3.1/pipeline.js.diff`. The Stage 2 example line "Assessment: SITUATION 3 (specific) ..." stays as it is (not changed).
+Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/v3.1 --out study1/prompts.js` (after approval).
