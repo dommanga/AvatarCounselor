@@ -39,7 +39,7 @@ export const COPY = {
   consentDecline: "동의하지 않습니다",
   consentDeclineConfirm: "동의하지 않으면 실험이 종료되며, 이 링크로는 다시 참여할 수 없습니다. 입력하신 자료는 저장되지 않습니다. 동의하지 않고 종료할까요?",
   declineTooLate: "이미 동의가 기록되어 이 방법으로는 종료할 수 없습니다.",
-  consentDownloadNote: "[동의합니다]를 누르면 동의가 기록됨과 동시에 동의서 파일(PDF)이 내려받아집니다. 이후에는 화면 오른쪽 위의 [동의서] 버튼으로 언제든지(마지막 화면까지) 다시 내려받을 수 있습니다. 내려받은 동의서에는 선택하신 항목과 동의 일시가 함께 기록됩니다.",
+  consentDownloadNote: "[동의합니다]를 누르면 동의 일시가 기록됨과 동시에 동의서 파일(PDF)이 내려받아집니다. 이후에는 화면 오른쪽 위의 [동의서] 버튼으로 언제든지 다시 내려받을 수 있습니다. 내려받은 동의서에는 선택하신 항목과 동의 일시가 함께 기록됩니다.",
   consentFloatBtn: "⬇ 동의서",
   consentFileName: (participantId) => `연구참여동의서_${participantId}.pdf`,
   consentPdfFail: (msg) => `동의서를 내려받지 못했습니다 (${msg}). 잠시 후 다시 눌러 주세요.`,

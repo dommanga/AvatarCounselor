@@ -109,7 +109,7 @@ export const CONSENT = {
     "나는 이 동의서를 PDF로 내려받아 보관할 수 있음을 알고 있습니다.",
   ],
   agreeText: "위 내용을 모두 읽고 이해하였으며, 본 연구에 참여하는 것에 동의합니다.",
-  agreeRecordNote: "동의 일시는 시스템에 자동 기록됩니다.",
+  agreeRecordNote: "",
 };
 
 // "동의서 v1.0": small label at the top of the screen and in every page header of the PDF; the version is the one stored with the consent
