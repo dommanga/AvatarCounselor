@@ -335,6 +335,9 @@ try {
     await H.issue("UIA-I1");                            // never opened
     await H.issue("UIA-T1", { test: true });            // test session: hidden by default
     const pa = await newPage();
+    // the admin page reloads its list 30 s after it was opened, which stops a playing recording: the voice-check playback steps
+    // happen right around then, so whether they pass depends on timing. The test turns that auto refresh off.
+    await pa.send("Page.addScriptToEvaluateOnNewDocument", { source: "(() => { const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => (ms === 30000 ? 0 : si(f, ms, ...a)); })();" });
     const rowOf = (pid) => `[...document.querySelectorAll("#ptable tr.row")].find((tr) => tr.firstElementChild.textContent.startsWith("${pid}"))`;
     const pids = () => pa.ev(`[...document.querySelectorAll("#ptable tr.row")].map((tr) => tr.firstElementChild.textContent.trim().split(" ")[0])`);
     const setVal = (id, v) => pa.ev(`(() => { const el = document.getElementById("${id}"); el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
@@ -534,7 +537,12 @@ try {
   const p = await newPage();
   const micText = await toQuestion(p, b.token, b.id);
   check("device test: recognized sentence shown", micText.includes("하늘이 맑고"));
-  const tones = await sql`SELECT type, data FROM events WHERE session_id = ${b.id} AND type LIKE 'speaker_tone_%' ORDER BY seq`;
+  let tones = [];
+  for (let i = 0; i < 30; i++) { // the events are sent in the background: wait until all four have arrived
+    tones = await sql`SELECT type, data FROM events WHERE session_id = ${b.id} AND type LIKE 'speaker_tone_%' ORDER BY seq`;
+    if (tones.length >= 4) break;
+    await sleep(200);
+  }
   check("speaker starts / stops and play durations logged", tones.map((e) => e.type).join() === "speaker_tone_start,speaker_tone_stop,speaker_tone_start,speaker_tone_stop"
     && tones[1].data.duration_ms >= 1400 && tones[3].data.duration_ms >= 400, tones.filter((e) => e.type.endsWith("stop")).map((e) => e.data.duration_ms).join("/") + " ms");
   const stored = await storedOrder(b.id);

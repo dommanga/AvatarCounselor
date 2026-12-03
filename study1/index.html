@@ -179,6 +179,9 @@
     .choices { display: flex; flex-direction: column; gap: 8px; }
     .choice { display: flex; align-items: flex-start; gap: 10px; font-size: 16px; cursor: pointer; }
     .choice input { margin-top: 5px; width: 18px; height: 18px; flex: none; }
+    /* inside .landing, `.landing label` / `.landing input` (block, 240px, margin) would pull the box and its sentence onto separate lines */
+    .landing .choice { display: flex; color: inherit; font-size: 16px; margin-bottom: 0; }
+    .landing .choice input { display: inline-block; margin: 3px 0 0; padding: 0; border: 0; width: 18px; }
     .numinput, .othertext { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
     .numinput { width: 120px; }
     .othertext { width: 100%; max-width: 420px; margin-left: 28px; }
