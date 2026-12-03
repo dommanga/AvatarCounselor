@@ -18,3 +18,9 @@ Over all elements together (S, TA, R pooled, every run):
 - otherwise → review the rubric (no fitting to the pilot answers; changes go back to the principles, then a new out-of-sample set).
 Per-element numbers are reported alongside, but the rule above decides.
 No rubric change is made between the pilot rating and this comparison.
+
+## Also checked on the pilot answers (reported separately, not part of the decision rule)
+- SITUATION skipping: answers the model rates SITUATION 5 although the answer states no reason why the problem mattered
+  (own initiative stated, the 4 condition not met). The v3.2 example check showed this with example 1 under Terra.
+  Listed answer by answer with the model's quote. If it appears, the next step to consider is a Stage 1 output that states
+  first, for each condition of an element, whether it is met, and then the rating.

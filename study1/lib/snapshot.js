@@ -5,7 +5,8 @@
 
 import crypto from "crypto";
 import { MODEL, STAGE1_TEMP, STAGE2_TEMP } from "./llm.js";
-import { STAGE1, STAGE2 } from "../prompts.js";
+import { STAGE1, STAGE2, PROMPT_VERSION } from "../prompts.js";
+import { CFG as CONTEXT_CFG } from "./pipeline.js";
 import { SURVEY } from "./survey.js";
 import * as C from "./config.js";
 
@@ -15,6 +16,8 @@ export function configSnapshot(stance, modality) {
   return {
     llm: { model: MODEL, stage1_temperature: STAGE1_TEMP, stage2_temperature: STAGE2_TEMP },
     prompts: {
+      version: PROMPT_VERSION,
+      context_labels: CONTEXT_CFG.labels,
       stage1_sha256: sha256(STAGE1),
       stage2_sha256: stance ? sha256(STAGE2[stance]) : null,
       stage2_all_sha256: Object.fromEntries(Object.entries(STAGE2).map(([k, v]) => [k, sha256(v)])),

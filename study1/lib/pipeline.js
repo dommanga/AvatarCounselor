@@ -6,21 +6,17 @@ import crypto from "crypto";
 export const ELEMENTS = ["situation", "task_and_action", "result"];
 const LABELS = { 1: "absent", 2: "vague", 3: "specific", 4: "specific and developed", 5: "specific and fully realized" };
 
-// Phase 7b-1c proposal (a), not used by the app: one short label per element and score, summarizing the Stage 1 v3.1 conditions.
-const LABELS_V31 = {
-  situation: { 1: "no prompting problem stated", 2: "only a role or setting", 3: "specific problem stated", 4: "problem and why it mattered", 5: "why it mattered, and own initiative clear" },
-  task_and_action: { 1: "no own action stated", 2: "actions only in general terms", 3: "one or two concrete actions", 4: "three or more concrete actions of different kinds", 5: "concrete actions and why they were chosen" },
-  result: { 1: "no outcome stated", 2: "only a general or uncertain outcome", 3: "concrete outcome in words", 4: "concrete outcome with evidence or a specific reflection", 5: "concrete outcome with evidence and a specific reflection" },
+// Stage 2 score labels matching the Stage 1 rubric v3.2 (Phase 7b-1e): one short description per element and score.
+const LABELS_V32 = {
+  situation: { 1: "no circumstance stated", 2: "setting only, no problem", 3: "the problem stated", 4: "the problem and why it mattered", 5: "the problem, why it mattered, and own initiative" },
+  task_and_action: { 1: "no own action stated", 2: "actions in general terms only", 3: "one or two concrete actions", 4: "three or more concrete actions of different kinds", 5: "several concrete actions with the basis for a choice" },
+  result: { 1: "no outcome stated", 2: "general or unsure outcome", 3: "a concrete outcome in words", 4: "a concrete outcome with evidence or reflection", 5: "a concrete outcome with both evidence and reflection" },
 };
 
 // Fixed config = TRq (transcript on, full rating on, quote off) — settled in 0824.
-// labels: "generic" = LABELS (the app); Phase 7b-1c proposals: "v3.1" = LABELS_V31 (a), "none" = no label, with quote on (b).
-const CFG = { transcript: true, rating: true, quote: false, labels: "generic" };
-const RATING_HEADER = {
-  generic: "Assessment of the candidate's answer (1=absent, 2=vague, 3=specific, 4=specific and developed, 5=specific and fully realized):",
-  "v3.1": "Assessment of the candidate's answer (1-5 per element; the words after each score say what the answer showed):",
-  none: "Assessment of the candidate's answer (1-5 per element, with the words of the answer each score rests on):",
-};
+// labels: "v3.2" = LABELS_V32, "<ELEMENT> <score>/5 (<description>)" (the app since Phase 7b-1e);
+// "generic" = LABELS, the 1-5 words used with Stage 1 v1 (kept to reproduce earlier runs).
+export const CFG = { transcript: true, rating: true, quote: false, labels: "v3.2" };
 
 function sha256hex(s) {
   return crypto.createHash("sha256").update(s, "utf8").digest("hex");
@@ -65,12 +61,12 @@ export function buildContext(question, transcript, strong, weak, scores, opts = 
   const cfg = { ...CFG, ...opts };
   const lines = [`Question: ${question}`];
   if (cfg.rating) {
-    lines.push(RATING_HEADER[cfg.labels]);
-    for (const e of ELEMENTS) {
-      const r = scores[e].rating;
-      const label = cfg.labels === "generic" ? ` (${LABELS[r]})` : cfg.labels === "v3.1" ? ` (${LABELS_V31[e][r]})` : "";
-      const quote = cfg.quote ? (scores[e].quote ? ` — "${scores[e].quote}"` : " — (nothing quoted)") : "";
-      lines.push(`- ${e.toUpperCase()}: ${r}${label}${quote}`);
+    if (cfg.labels === "generic") {
+      lines.push("Assessment of the candidate's answer (1=absent, 2=vague, 3=specific, 4=specific and developed, 5=specific and fully realized):");
+      for (const e of ELEMENTS) lines.push(`- ${e.toUpperCase()}: ${scores[e].rating} (${LABELS[scores[e].rating]})`);
+    } else {
+      lines.push("Assessment of the candidate's answer:");
+      for (const e of ELEMENTS) lines.push(`- ${e.toUpperCase()} ${scores[e].rating}/5 (${LABELS_V32[e][scores[e].rating]})`);
     }
   }
   lines.push(`Strength to praise: ${strong.toUpperCase()}`);

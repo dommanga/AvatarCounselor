@@ -115,3 +115,13 @@ researcher's choice from the blind report `~/dev/study1-model-compare/20261203-0
 Pilot rating sheet: `--rubric v3.2` (`experiment/calibration/rubric_v3.2.csv`).
 Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/<v3.2 or v3.2b> --out study1/prompts.js`, and set
 `labels` (and `quote` for (b)) in `CFG` of `study1/lib/pipeline.js` (after approval).
+
+## v3.2 in the app — Phase 7b-1e (before the pilot)
+- Stage 2 score labels: format (a) kept and rewritten for v3.2, "<ELEMENT> <score>/5 (<description>)", e.g.
+  "SITUATION 4/5 (the problem and why it mattered)" (`study1/lib/pipeline.js`, `CFG.labels = "v3.2"`). Format (b), score plus
+  quote, is not used: the GROUNDING step already quotes the candidate. `v3.2b/` stays as the record of (b).
+- `v3.2/stage2_*.md`: only the example's "Assessment:" line changed to the new format (`v3.2/stage2.v1-to-v3.2.diff`); every
+  stance instruction is byte-identical to v1. (In the blind label comparison of Phase 7b-1d, `v3.2/` still had the v1 line.)
+- `study1/prompts.js` generated from `v3.2/`; it now exports `PROMPT_VERSION = "v3.2"`, and each session's settings snapshot
+  records `prompts.version` and `prompts.context_labels` next to the prompt hashes.
+- The app model is unchanged (`gpt-4o`, `study1/lib/llm.js`); the v3.x calibration was run with gpt-6.1-terra.

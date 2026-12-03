@@ -1,0 +1,33 @@
+--- stage2_direct.md	2026-09-21 13:30:30
++++ v3.2/stage2_direct.md	2026-12-03 16:45:49
+@@ -30,7 +30,7 @@
+ Example question: 본인이 주도해서 끝까지 완수했던 일에 대해 이야기해 주세요.
+ Example answer: "저희 동아리 신입 부원 모집이 너무 저조해서 제가 더 여러 채널에 홍보하면 좋겠다고 생각했습니다 그래서 포스터를 만들어서 학과 인스타그램이랑 단체 채팅방 몇 개에 올렸습니다 네 그러고 나서는 좀 나아진 것 같아요 사람들이 더 왔던 것 같습니다"
+ 
+-Assessment: SITUATION 3 (specific), TASK_AND_ACTION 3 (specific), RESULT 2 (vague). Strength: TASK_AND_ACTION. Weakness: RESULT.
++Assessment: SITUATION 3/5 (the problem stated), TASK_AND_ACTION 3/5 (one or two concrete actions), RESULT 2/5 (general or unsure outcome). Strength: TASK_AND_ACTION. Weakness: RESULT.
+ 
+ GROUNDING: Strength (task/action) — 지원자는 포스터를 만들어 학과 인스타그램과 단체 채팅방 몇 곳에 올렸다고 말함. Weakness (result) — "좀 나아진 것 같다", "사람들이 더 왔던 것 같다"고만 했고 구체적인 내용이 없음.
+ 
+--- stage2_minimizing.md	2026-09-18 16:35:03
++++ v3.2/stage2_minimizing.md	2026-12-03 16:45:49
+@@ -30,7 +30,7 @@
+ Example question: 본인이 주도해서 끝까지 완수했던 일에 대해 이야기해 주세요.
+ Example answer: "저희 동아리 신입 부원 모집이 너무 저조해서 제가 더 여러 채널에 홍보하면 좋겠다고 생각했습니다 그래서 포스터를 만들어서 학과 인스타그램이랑 단체 채팅방 몇 개에 올렸습니다 네 그러고 나서는 좀 나아진 것 같아요 사람들이 더 왔던 것 같습니다"
+ 
+-Assessment: SITUATION 3 (specific), TASK_AND_ACTION 3 (specific), RESULT 2 (vague). Strength: TASK_AND_ACTION. Weakness: RESULT.
++Assessment: SITUATION 3/5 (the problem stated), TASK_AND_ACTION 3/5 (one or two concrete actions), RESULT 2/5 (general or unsure outcome). Strength: TASK_AND_ACTION. Weakness: RESULT.
+ 
+ GROUNDING: Strength (task/action) — 지원자는 포스터를 만들어 학과 인스타그램과 단체 채팅방 몇 곳에 올렸다고 말함. Weakness (result) — "좀 나아진 것 같다", "사람들이 더 왔던 것 같다"고만 했고 구체적인 내용이 없음.
+ 
+--- stage2_reversing.md	2026-09-18 16:35:21
++++ v3.2/stage2_reversing.md	2026-12-03 16:45:49
+@@ -30,7 +30,7 @@
+ Example question: 본인이 주도해서 끝까지 완수했던 일에 대해 이야기해 주세요.
+ Example answer: "저희 동아리 신입 부원 모집이 너무 저조해서 제가 더 여러 채널에 홍보하면 좋겠다고 생각했습니다 그래서 포스터를 만들어서 학과 인스타그램이랑 단체 채팅방 몇 개에 올렸습니다 네 그러고 나서는 좀 나아진 것 같아요 사람들이 더 왔던 것 같습니다"
+ 
+-Assessment: SITUATION 3 (specific), TASK_AND_ACTION 3 (specific), RESULT 2 (vague). Strength: TASK_AND_ACTION. Weakness: RESULT.
++Assessment: SITUATION 3/5 (the problem stated), TASK_AND_ACTION 3/5 (one or two concrete actions), RESULT 2/5 (general or unsure outcome). Strength: TASK_AND_ACTION. Weakness: RESULT.
+ 
+ GROUNDING: Strength (task/action) — 지원자는 포스터를 만들어 학과 인스타그램과 단체 채팅방 몇 곳에 올렸다고 말함. Weakness (result) — "좀 나아진 것 같다", "사람들이 더 왔던 것 같다"고만 했고 구체적인 내용이 없음.
+ 

@@ -4,9 +4,9 @@
 //   npm run model-compare                            plan only: calls and estimated cost, nothing is spent
 //   npm run model-compare -- --run [--answers a,b] [--resume <dir>] [--out <dir>]
 //   npm run model-compare -- --mock                  offline fake model, to look at the report (no API calls)
-//   npm run model-compare -- --run --prompts v3.2 --only gpt-6.1-terra@none --answers p1_q2,p2_q2 --variants a=v3.2:v3.1,b=v3.2b:none
+//   npm run model-compare -- --run --prompts v3.2 --only gpt-6.1-terra@none --answers p1_q2,p2_q2 --variants a=v3.2:v3.2,b=v1:generic
 //                                                    Phase 7b-1d: Stage 2 label variants of one model. Variant = <name>=<prompt folder for Stage 2>:<labels>
-//                                                    (labels as in lib/pipeline.js buildContext; "none" also passes the Stage 1 quote). Stage 1 comes
+//                                                    (labels as in lib/pipeline.js buildContext: "v3.2" or "generic"). Stage 1 comes
 //                                                    from --prompts and is run once per answer, shared by every variant; the report blinds the variants.
 // Inputs: src/corpus.js q2 answers (researcher_made) + ../experiment/inputs/pilot_q2.json (pilot_real, optional).
 // Same prompts, tie-breaking, temperatures (Stage 1 = 0, Stage 2 = 0.3), retry and timeout as lib/llm.js; only the model
@@ -49,7 +49,7 @@ const VARIANTS = (args.variants || "").split(",").filter(Boolean).map((v) => {
   const [id, rest] = v.split("="), [folder, labels] = (rest || "").split(":");
   const dir = path.resolve(HERE, "../../experiment/prompts", folder === "v1" ? "" : folder);
   const rd = (f) => fs.readFileSync(path.join(dir, f), "utf8").trimEnd();
-  return { id, folder, labels, ctx: labels === "none" ? { labels, quote: true } : { labels }, STAGE2: Object.fromEntries(CONDITIONS.map((c) => [c, rd(`stage2_${c}.md`)])) };
+  return { id, folder, labels, ctx: { labels }, STAGE2: Object.fromEntries(CONDITIONS.map((c) => [c, rd(`stage2_${c}.md`)])) };
 });
 const SESSIONS = 180; // 30 blocks x 6 cells (lib/config.js SLOT_BLOCKS); one Stage 1 + one Stage 2 per session (Q2 only)
 
