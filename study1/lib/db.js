@@ -20,11 +20,15 @@ export function db() {
 // functions shouldn't keep sockets open between invocations.
 export async function withTransaction(fn) {
   const pool = new Pool({ connectionString: url() });
+  // A dropped WebSocket is reported as an 'error' event; unhandled, it would end the whole process. The query
+  // running on that connection fails on its own and is handled by the caller.
+  pool.on("error", () => {});
   // A WebSocket connection can fail transiently; nothing has run yet at this point, so retrying is safe.
   let c;
   for (let attempt = 1; ; attempt++) {
     try {
       c = await pool.connect();
+      c.on("error", () => {});
       await c.query("BEGIN");
       break;
     } catch (e) {

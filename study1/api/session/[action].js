@@ -6,6 +6,7 @@
 //   POST /api/session/consent    { agree: true, withdraw_data: use|destroy, notify: yes|no }
 //                                -> assigns the condition, then same payload as state
 //   POST /api/session/decline    {} -> the participant does not consent: the session ends, nothing is kept (before consent only)
+//   POST /api/session/start      {} -> short mode (pilot, test sessions only): starts without the consent screen, then same payload as state
 //   POST /api/session/event      { id, type, question_id?, client_ts, data? }
 //   POST /api/session/survey     { phase: pre|mid|post, block, answers }   one block (re-submitting overwrites)
 //   POST /api/session/segment    { question_id, attempt, seq, text, client_ts }   finalized STT segment
@@ -19,6 +20,8 @@
 //   GET  /api/session/feedback_audio?question_id   the spoken feedback (mp3) of a voice session, from private Blob
 //   GET  /api/session/consent_pdf   this participant's consent form (their choices + consent time) as a PDF
 //   POST /api/session/debrief    { kind: shown|confirmed, id, client_ts }   after completion
+// Short mode (sessions.mode = 'short', test sessions only, set at issuance): answering instructions -> question ->
+// self-rating -> feedback -> end. next_clicked on the last feedback completes the session (no post-survey, no debriefing).
 // The stance never leaves the server for real sessions (test sessions get it for dev mode).
 
 import { waitUntil } from "@vercel/functions";
@@ -52,6 +55,7 @@ const ROUTES = {
   "POST release": [release, "client"],
   "POST consent": [consentRoute, "client"],
   "POST decline": [declineRoute, "client"],
+  "POST start": [startRoute, "client"],
   "POST event": [event, "active"],
   "POST survey": [survey, "active"],
   "POST answer": [answer, "active"],
@@ -94,9 +98,9 @@ const reload = async (id) => (await db()`SELECT * FROM sessions WHERE id = ${id}
 
 async function payload(s) {
   const screen = screenFor(s.status, s.lock_reason);
-  const base = { screen, is_test: s.is_test, heartbeat_ms: C.HEARTBEAT_MS };
-  // a completed link still opens: debriefing if not yet confirmed, then the completion screen
-  if (s.status === "completed") return { ...base, participant_id: s.participant_id, resume_to: { to: s.debriefed_at ? "done" : "debrief" } };
+  const base = { screen, is_test: s.is_test, mode: s.mode, heartbeat_ms: C.HEARTBEAT_MS };
+  // a completed link still opens: debriefing if not yet confirmed, then the completion screen (short mode: no debriefing)
+  if (s.status === "completed") return { ...base, participant_id: s.participant_id, resume_to: { to: s.debriefed_at || s.mode === "short" ? "done" : "debrief" } };
   if (screen !== "active") return base;
   const sql = db();
   // latest answer row per question: pending (feedback being generated) | done | error
@@ -150,6 +154,7 @@ async function resumeTarget(s, answers, surveys) {
     if (s.modality === "voice" && answers[q].state === "done") {
       const ended = await sql`SELECT 1 FROM events WHERE session_id = ${s.id} AND type = 'audio_ended' AND question_id = ${q} LIMIT 1`;
       if (ended.length) {
+        if (q === LAST_QUESTION && s.mode === "short") return { to: "feedback", question_id: q, seen: true, replay_audio: true }; // [마치기] still to press
         return q === LAST_QUESTION
           ? { to: "post_survey" }
           : { to: "question", question_id: QUESTION_SEQUENCE[QUESTION_SEQUENCE.indexOf(q) + 1] };
@@ -217,6 +222,7 @@ async function release(req, res, s) {
 }
 
 async function consentRoute(req, res, s) {
+  if (s.mode === "short") return res.status(400).json({ error: "a short-mode session starts with /api/session/start" });
   const { agree, withdraw_data, notify } = req.body || {};
   if (agree !== true) return res.status(400).json({ error: COPY.consentRequired });
   if (!CONSENT_WITHDRAW_DATA.includes(withdraw_data) || !CONSENT_NOTIFY.includes(notify)) {
@@ -227,8 +233,17 @@ async function consentRoute(req, res, s) {
   return res.status(200).json(await payload(await reload(s.id)));
 }
 
+// Short mode (pilot): no consent screen. The mode is set at issuance and only for test sessions (lib/issue.js, DB check);
+// consent() checks it again.
+async function startRoute(req, res, s) {
+  if (s.mode !== "short" || !s.is_test) return res.status(403).json({ error: "only a short-mode test session starts without consent" });
+  const r = await consent(s.id, null);
+  if (r.wrong_mode) return res.status(403).json({ error: "only a short-mode test session starts without consent" });
+  return res.status(200).json(await payload(await reload(s.id)));
+}
+
 async function consentPdf(req, res, s) {
-  if (!s.consented_at) return res.status(404).json({ error: COPY.consentPdfUnavailable });
+  if (!s.consented_at || s.mode === "short") return res.status(404).json({ error: COPY.consentPdfUnavailable });
   const pdf = await buildConsentPdf({
     participantId: s.participant_id, consentedAt: s.consented_at, version: s.consent_version ?? undefined, withdraw_data: s.consent_withdraw_data, notify: s.consent_notify,
   });
@@ -264,7 +279,10 @@ async function event(req, res, s) {
     INSERT INTO events (id, session_id, type, question_id, client_ts, data)
     VALUES (${id}, ${s.id}, ${type}, ${question_id}, ${client_ts}, ${data ? JSON.stringify(data) : null}::jsonb)
     ON CONFLICT (id) DO NOTHING`;
-  if (type === "survey_post_submitted") return complete(res, s, insert);
+  if (s.mode === "short") {
+    if (type === "survey_post_submitted") return res.status(400).json({ error: "a short-mode session has no post-survey" });
+    if (type === "next_clicked" && question_id === LAST_QUESTION) return completeShort(res, s, insert);
+  } else if (type === "survey_post_submitted") return complete(res, s, insert);
 
   const stage = stageAfter(type, question_id);
   const statements = [
@@ -311,9 +329,26 @@ async function complete(res, s, insertEvent) {
   return res.status(200).json({ ok: true, stage: "debrief", participant_id: s.participant_id });
 }
 
+// Short mode: leaving the last feedback ends the session. No attention checks (valid stays NULL), no debriefing.
+async function completeShort(res, s, insertEvent) {
+  const sql = db();
+  const [{ revealed }] = await sql`
+    SELECT EXISTS (SELECT 1 FROM events WHERE session_id = ${s.id} AND question_id = ${LAST_QUESTION} AND type = ANY(${REVEAL_EVENT_TYPES}::text[])) AS revealed`;
+  if (!revealed) return res.status(400).json({ error: "the feedback has not been shown yet" });
+  await sql.transaction([
+    insertEvent,
+    sql`UPDATE sessions SET status = 'completed', completed_at = now(), ended_at = now(), current_stage = 'done',
+               last_activity_at = now(), updated_at = now()
+        WHERE id = ${s.id} AND status IN ('consented', 'in_progress')`,
+    sql`INSERT INTO audit_log (actor, action, session_id, detail) VALUES ('system', 'completed', ${s.id}, ${JSON.stringify({ mode: "short" })}::jsonb)`,
+    ...afterEndStatements(s.id).map(([t, p]) => sql.query(t, p)),
+  ]);
+  return res.status(200).json({ ok: true, stage: "done", participant_id: s.participant_id });
+}
+
 async function debrief(req, res, s) {
   const { kind, id, client_ts = null } = req.body || {};
-  if (s.status !== "completed") return res.status(400).json({ error: "session is not completed" });
+  if (s.status !== "completed" || s.mode === "short") return res.status(400).json({ error: "session is not completed" });
   if (!["shown", "confirmed"].includes(kind) || !UUID_RE.test(id || "")) return res.status(400).json({ error: "kind and id required" });
   const sql = db();
   const insert = sql`
@@ -336,6 +371,7 @@ async function debrief(req, res, s) {
 async function survey(req, res, s) {
   const { phase, block, answers } = req.body || {};
   if (!PHASES.includes(phase)) return res.status(400).json({ error: "unknown survey phase" });
+  if (s.mode === "short" && phase !== "mid") return res.status(400).json({ error: "a short-mode session has only the self-rating" });
   const blk = findBlock(phase, block);
   const values = blk && blockHasConditional(blk) ? await conditionValues(s.id) : {};
   const { rows, clear, error } = validateBlock(phase, block, answers, s.survey_order?.[phase]?.[block] ?? null, values);

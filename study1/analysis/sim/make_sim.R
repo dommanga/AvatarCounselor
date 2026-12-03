@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # Rscript analysis/sim/make_sim.R [--config analysis/sim/sim_config.yml] [--out analysis/sim/out/sim.zip] [--n 30] [--seed 1]
-# Writes an export zip in the real format (EXPORT_SCHEMA 1) plus <out>.truth.json and <out>_sessions_truth.csv (what was simulated).
+# Writes an export zip in the real format (EXPORT_SCHEMA 2) plus <out>.truth.json and <out>_sessions_truth.csv (what was simulated).
 
 args <- commandArgs(trailingOnly = TRUE)
 opt <- function(name, default = NULL) { i <- match(paste0("--", name), args); if (is.na(i) || i == length(args)) default else args[i + 1] }
@@ -15,7 +15,7 @@ dir.create(dirname(out_arg), recursive = TRUE, showWarnings = FALSE)
 out_zip <- file.path(normalizePath(dirname(out_arg)), basename(out_arg))
 set.seed(cfg$seed)
 
-schema <- jsonlite::fromJSON(file.path(script_dir, "export_schema_1_columns.json"), simplifyVector = TRUE)
+schema <- jsonlite::fromJSON(file.path(script_dir, "export_schema_2_columns.json"), simplifyVector = TRUE)
 codebook <- readr::read_csv(file.path(repo, "codebook.csv"), col_types = readr::cols(.default = readr::col_character()), na = character())
 survey <- jsonlite::fromJSON(file.path(repo, "survey_items.json"), simplifyVector = FALSE)
 version <- survey$version
@@ -164,7 +164,7 @@ timing <- do.call(rbind, timing); audio <- do.call(rbind, audio); answers <- do.
 # ---------- sessions.csv ----------
 tt <- function(x) iso(base + x)
 sessions <- data.frame(
-  participant_id = sess$participant_id, batch_id = sess$batch_id, is_test = tf(sess$is_test), stance = sess$stance, modality = sess$modality, status = sess$status,
+  participant_id = sess$participant_id, batch_id = sess$batch_id, is_test = tf(sess$is_test), mode = "full", stance = sess$stance, modality = sess$modality, status = sess$status,
   current_stage = ifelse(done, "done", "pre_survey"), valid = ifelse(done, tf(sess$valid), ""), attention_checks_failed = ifelse(done & !sess$valid, "AT1", ""),
   issued_at = tt(seq_len(n) * 1000), opened_at = tt(seq_len(n) * 1000 + 10000), consented_at = tt(seq_len(n) * 1000 + 20000), completed_at = ifelse(done, tt(seq_len(n) * 1000 + 1.5e6), ""),
   ended_at = ifelse(done, tt(seq_len(n) * 1000 + 1.5e6), ""), debriefed_at = ifelse(done, tt(seq_len(n) * 1000 + 1.6e6), ""), last_activity_at = tt(seq_len(n) * 1000 + 1.6e6),
@@ -173,7 +173,7 @@ sessions <- data.frame(
   stt_quality = sess$stt_quality, stt_note = "", stt_judged_at = ifelse(sess$stt_quality != "", tt(seq_len(n) * 1000 + 2e6), ""),
   stt_restart_count = vapply(sess$participant_id, function(p) sum(events$participant_id == p & events$type == "stt_restart"), 0L),
   ready_after_ms = "", reveal_after_ms = "", min_wait_ms = "", loading_ms = "", audio_seconds = "",
-  llm_model = "gpt-4o", stage1_sha256 = "sim1", stage2_sha256 = "sim2", tts_model_id = ifelse(voice, "eleven_multilingual_v2", ""), commit_sha = "simcommit", survey_version = version,
+  llm_model = "gpt-6.1-terra", llm_reasoning_effort = "none", stage1_sha256 = "sim1", stage2_sha256 = "sim2", tts_model_id = ifelse(voice, "eleven_multilingual_v2", ""), commit_sha = "simcommit", survey_version = version,
   stringsAsFactors = FALSE)
 ti <- match(sessions$participant_id, timing$participant_id)
 sessions$ready_after_ms <- ifelse(is.na(ti), "", timing$ready_after_ms[ti]); sessions$reveal_after_ms <- ifelse(is.na(ti), "", timing$reveal_after_ms[ti])

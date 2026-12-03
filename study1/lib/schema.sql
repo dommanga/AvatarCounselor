@@ -259,6 +259,8 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS stt_quality text CHECK (stt_qualit
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS stt_note text;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS stt_judged_at timestamptz;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS consent_version text;  -- version of the consent text the participant agreed to (src/consent.js)
+-- Pilot short mode (question guide -> question -> self-rating -> feedback -> end): test sessions only, set at issuance, never changed.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'full' CHECK (mode IN ('full', 'short') AND (mode = 'full' OR is_test));
 ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_status_check;
 ALTER TABLE sessions ADD CONSTRAINT sessions_status_check
   CHECK (status IN ('issued', 'opened', 'consented', 'in_progress', 'completed', 'expired', 'abandoned', 'locked', 'declined'));

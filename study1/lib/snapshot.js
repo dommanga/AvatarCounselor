@@ -4,7 +4,7 @@
 // experiment/prompts/*.md files.
 
 import crypto from "crypto";
-import { MODEL, STAGE1_TEMP, STAGE2_TEMP } from "./llm.js";
+import { MODEL, REASONING_EFFORT, STAGE1_TEMP, STAGE2_TEMP } from "./llm.js";
 import { STAGE1, STAGE2, PROMPT_VERSION } from "../prompts.js";
 import { CFG as CONTEXT_CFG } from "./pipeline.js";
 import { SURVEY } from "./survey.js";
@@ -14,7 +14,7 @@ const sha256 = (s) => crypto.createHash("sha256").update(s, "utf8").digest("hex"
 
 export function configSnapshot(stance, modality) {
   return {
-    llm: { model: MODEL, stage1_temperature: STAGE1_TEMP, stage2_temperature: STAGE2_TEMP },
+    llm: { model: MODEL, reasoning_effort: REASONING_EFFORT, stage1_temperature: STAGE1_TEMP, stage2_temperature: STAGE2_TEMP },
     prompts: {
       version: PROMPT_VERSION,
       context_labels: CONTEXT_CFG.labels,

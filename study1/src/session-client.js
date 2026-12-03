@@ -114,6 +114,7 @@ export function createSessionClient(token, { onAuthError, onBlocked } = {}) {
     }),
     consent: (choices) => call("POST", "/api/session/consent", { agree: true, ...choices }),
     decline: () => call("POST", "/api/session/decline", {}),
+    start: () => call("POST", "/api/session/start", {}), // short mode (pilot): no consent screen
     heartbeat: () => call("POST", "/api/session/heartbeat", {}),
     // pagehide: keepalive lets the request outlive the page; lets a new tab take over immediately
     release() {
@@ -172,10 +173,11 @@ export function createSessionClient(token, { onAuthError, onBlocked } = {}) {
     pendingEvents: () => queue.length,
 
     // The completing event is sent directly and awaited, so the page moves on only once the server has
-    // completed the session. -> { participant_id }
-    async complete() {
+    // completed the session: survey_post_submitted, or in short mode next_clicked on the last feedback. -> { participant_id }
+    async complete({ type = "survey_post_submitted", question_id = null, data = null } = {}) {
+      const client_ts = Date.now();
       await drainEvents(15000);
-      const body = { id: crypto.randomUUID(), type: "survey_post_submitted", question_id: null, client_ts: Date.now() };
+      const body = { id: crypto.randomUUID(), type, question_id, client_ts, ...(data && { data }) };
       let lastError;
       for (let tries = 0; tries < 3; tries++) {
         try { return await call("POST", "/api/session/event", body, { quiet: true }); } catch (e) {

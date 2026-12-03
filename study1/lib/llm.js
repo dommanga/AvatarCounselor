@@ -7,7 +7,8 @@ import { withRetries, isTransientStatus, retryAfterMs } from "./retry.js";
 import { STAGE1, STAGE2 } from "../prompts.js";
 import { parseStage1, selectStrong, selectWeak, buildContext, extractFeedback } from "./pipeline.js";
 
-export const MODEL = "gpt-4o";
+export const MODEL = "gpt-6.1-terra";
+export const REASONING_EFFORT = "none"; // the setting under which temperature is accepted (and the one the rubric was calibrated with)
 export const STAGE1_TEMP = 0;
 export const STAGE2_TEMP = 0.3;
 
@@ -19,7 +20,7 @@ const client = () => (openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY
 export async function complete(prompt, temperature) {
   const { value } = await withRetries(async () => {
     try {
-      const r = await client().chat.completions.create({ model: MODEL, temperature, messages: [{ role: "user", content: prompt }] });
+      const r = await client().chat.completions.create({ model: MODEL, reasoning_effort: REASONING_EFFORT, temperature, messages: [{ role: "user", content: prompt }] });
       return r.choices[0].message.content.trim();
     } catch (e) {
       if (e?.status) throw Object.assign(e, { noRetry: !isTransientStatus(e.status), retryAfterMs: retryAfterMs(e.headers) });

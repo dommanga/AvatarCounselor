@@ -155,6 +155,9 @@ export const COPY = {
   endBody: "실험이 모두 끝났습니다. \n사례비 지급을 위해 아래에서 정보를 입력해 주세요.",
   endPaymentBtn: "사례비 지급 정보 입력",
   endClose: "위 링크에 접속하셨다면 이 창을 닫으셔도 됩니다. 참여해 주셔서 감사합니다.",
+  // short mode (pilot): the feedback is the last screen
+  shortFinish: "마치기",
+  endShortBody: "모두 끝났습니다. 이 창을 닫으셔도 됩니다. 참여해 주셔서 감사합니다.",
 
   // ---------- dev mode ----------
   devInject: "— 테스트 대본 주입 —",

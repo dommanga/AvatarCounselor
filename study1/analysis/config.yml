@@ -12,7 +12,7 @@ google_email: ""
 google_folder_id: ""
 
 input:
-  export_schema_supported: [1]              # an export with another schema stops the run
+  export_schema_supported: [1, 2]            # an export with another schema stops the run
   survey_versions_supported: ["2026-11-26.3"]  # same for the survey version
 
 # Who is in the analysis. Always: completed, valid (attention checks), not a test session.

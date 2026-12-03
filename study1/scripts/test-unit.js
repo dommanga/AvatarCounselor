@@ -30,9 +30,9 @@ check("sessions.csv columns carry the required fields", ["participant_id", "batc
   "resumed", "retry_used", "answer_short", "answer_truncated", "lock_reason", "destroy_pending"].every((c) => EXPORT_COLUMNS["sessions.csv"].includes(c)));
 
 // the analysis simulator builds exports from this file: it must follow the real export columns
-const simCols = JSON.parse(fs.readFileSync(new URL("../analysis/sim/export_schema_1_columns.json", import.meta.url), "utf8"));
+const simCols = JSON.parse(fs.readFileSync(new URL("../analysis/sim/export_schema_2_columns.json", import.meta.url), "utf8"));
 check("analysis/sim columns file equals the export columns (EXPORT_SCHEMA " + EXPORT_SCHEMA + ")", simCols.export_schema === EXPORT_SCHEMA && JSON.stringify(simCols.files) === JSON.stringify(EXPORT_COLUMNS),
-  "regenerate analysis/sim/export_schema_1_columns.json when the export changes");
+  "regenerate analysis/sim/export_schema_2_columns.json when the export changes");
 
 // every TTS setting reaches the session snapshot (voice settings one by one: similarity_boost, style, clone_strength, ...)
 const { configSnapshot } = await import("../lib/snapshot.js");

@@ -35,9 +35,9 @@ const ROUTES = {
   "GET issue_defaults": async () => ({ expires_at: weekEndKST().toISOString() }),
   "POST issue": async (req) => {
     const b = req.body || {};
-    const r = await issueTokens({ n: b.n, batch: b.batch, expires: b.expires || null, test: !!b.test, stance: b.stance || null, modality: b.modality || null, actor: "admin" });
+    const r = await issueTokens({ n: b.n, batch: b.batch, expires: b.expires || null, test: !!b.test, stance: b.stance || null, modality: b.modality || null, mode: b.mode || "full", actor: "admin" });
     const base = linkBase(b, req);
-    return { expires_at: r.expires_at, test: r.test, rows: r.rows.map((x) => ({ participant_id: x.participant_id, link: `${base}/s/${x.token}` })) };
+    return { expires_at: r.expires_at, test: r.test, mode: r.mode, rows: r.rows.map((x) => ({ participant_id: x.participant_id, link: `${base}/s/${x.token}` })) };
   },
   "POST extend": async (req) => A.extendExpiry({ ...req.body, id: needId(req.body?.id) }),
   "POST resume": async (req) => A.resumeSession({ ...req.body, id: needId(req.body?.id) }),
@@ -57,7 +57,7 @@ const ROUTES = {
   "POST purge_preview": async (req) => D.purgePreview(req.body || {}),
   "POST purge_execute": async (req) => D.purgeExecute(req.body || {}),
   "GET export": async (req) => {
-    const x = await exportZip({ includeIncomplete: req.query.incomplete === "1", includeTest: req.query.test === "1", actor: "admin" });
+    const x = await exportZip({ includeIncomplete: req.query.incomplete === "1", includeTest: req.query.test === "1", includeShort: req.query.short === "1", actor: "admin" });
     if (x.zip.length > 4 * 1024 * 1024) throw Object.assign(new Error("파일이 너무 커서 이 화면에서 받을 수 없습니다. npm run export를 사용해 주세요."), { status: 413 });
     return { binary: x.zip, mime: "application/zip", filename: x.name };
   },

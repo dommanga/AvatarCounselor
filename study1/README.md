@@ -104,6 +104,7 @@ the qualitative-coding and STAR-agreement spreadsheet tools and their validation
     npm run gen-slots -- --host <endpoint> [--seed <hex>]   # once per database; prints + stores the seed; main: --prod + typed count
     npm run issue-tokens -- --n 5 --batch W1          # CSV participant_id,link to stdout (only copy of the tokens)
     npm run issue-tokens -- --n 1 --batch W1 --test --stance direct --modality text
+    npm run issue-tokens -- --n 5 --batch P1 --test --stance direct --modality text --mode short   # pilot short mode (below)
     npm run sweep                                     # expire / abandon now (also done lazily)
     npm run test:assign   # concurrent assignment + return + claim test
     npm run test:flow     # end-to-end participant API test (several LLM calls)
@@ -114,7 +115,7 @@ the qualitative-coding and STAR-agreement spreadsheet tools and their validation
     npm run test:assign-http -- --url https://<preview> [--audio] [--voice]
     npm run test:unit                                 # offline: zip, export column pinning, personal-field check, external API gate
     npm run test:data                                 # voice check, purge, export, external API (test branch)
-    npm run export [-- --include-incomplete --include-test]   # zip of the data (read-only)
+    npm run export [-- --include-incomplete --include-test --include-short]   # zip of the data (read-only)
     npm run test:safety                               # guards: tests refuse off the test branch, purge only from a plan
     npm run purge-audio -- --plan                     # list the sessions whose audio would go ([--batch W1] [--include-test]; writes purge-plans/)
     npm run purge-withdrawn -- --plan                 # list the 'destroy'-choice sessions that ended early whose data would go
@@ -137,6 +138,18 @@ Purging has no "everything that qualifies" mode: `--plan` writes the list (sessi
 - Claude Code may only make plans and dry-runs; `.claude/settings.json` denies the destructive commands and `CLAUDE.md` says why.
 The purge scripts never run automatically. Blob access from a local machine needs the store's
 connection to include the Development environment (OIDC), or a `BLOB_READ_WRITE_TOKEN`.
+
+### Pilot short mode
+A test link issued with `--mode short` (or 모드 = 짧은 모드 on /admin's issue screen) runs answering instructions → question →
+self-rating → feedback → end: no consent screen, device test, pre-survey, notice, scenario, post-survey or debriefing.
+`sessions.mode` is set at issuance only; the server refuses it for real sessions (lib/issue.js), the database refuses it
+too (`mode = 'full' OR is_test`), and the short-mode routes check it again. Short-mode sessions stay out of an export
+unless `--include-short` (/admin: 짧은 모드 포함) is given; `Rscript analysis/coding.R calib-pilot --export <zip>` reads
+such a zip for the out-of-sample rubric check.
+
+### Before the main study
+- `npm run test:assign-http -- --url https://<preview>` against a Preview that uses the **test** branch database (skipped in
+  Phase 7b-1f: the pilot Preview uses the dev branch, and the assignment code did not change).
 
 ## Setup
 1. Vercel project → Storage → **Neon Postgres** (sets `DATABASE_URL`). Locally, `.env` points at the

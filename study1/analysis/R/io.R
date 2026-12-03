@@ -1,4 +1,4 @@
-# Reading and checking the export zip (EXPORT_SCHEMA 1). Item metadata comes from codebook.csv, never from this code.
+# Reading and checking the export zip (EXPORT_SCHEMA 1 and 2; 2 adds sessions.csv mode and llm_reasoning_effort). Item metadata comes from codebook.csv, never from this code.
 
 read_manifest <- function(zip_path) {
   td <- tempfile("manifest"); on.exit(unlink(td, recursive = TRUE))

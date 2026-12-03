@@ -61,6 +61,7 @@ export function initParticipantView(root) {
   let surveyValues = {};     // earlier answers that later questions quote (OE1 shows both self-ratings)
   let surveyPhase = null, surveyIdx = 0, surveyForm = null;
   let isTest = false, devMode = false, finished = false;
+  let short = false;         // short mode (pilot): answering instructions -> question -> self-rating -> feedback -> end
   let stage = null;          // dev-nav position and the stage label on tab events
   let turn = null;           // current question id
   let participantId = null;
@@ -94,14 +95,16 @@ export function initParticipantView(root) {
   function enter(st) {
     session = st;
     isTest = !!st.is_test;
+    short = st.mode === "short";
     if (st.participant_id) participantId = st.participant_id;
-    $("p-consentFloat").classList.toggle("hidden", !(st.screen === "active" || st.screen === "completed")); // consented
+    $("p-consentFloat").classList.toggle("hidden", short || !(st.screen === "active" || st.screen === "completed")); // consented
     if (st.screen === "completed") { // debriefing / completion screen of a finished session
       participantId = st.participant_id;
       return resume(st.resume_to);
     }
     if (st.screen !== "consent" && st.screen !== "active") return showBlocked(st.screen);
     startHeartbeat(st.heartbeat_ms);
+    if (st.screen === "consent" && short) return startShort();
     if (st.screen === "consent") return show("p-consent");
     surveyDone = { pre: [], mid: [], post: [], ...st.surveys };
     surveyValues = { ...st.values };
@@ -109,6 +112,18 @@ export function initParticipantView(root) {
     guardNavigation();
     startTracker();
     resume(st.resume_to);
+  }
+
+  // short mode: the server starts the session without the consent screen
+  async function startShort() {
+    let st;
+    try { st = await client.start(); } catch (e) {
+      if (BLOCKED_STATUS.includes(e.status)) return;
+      $("p-nosessionText").innerHTML = `<span class="err">${escapeHtml(COPY.connectFail(e.message))}</span>`;
+      $("p-bootRetry").classList.remove("hidden");
+      return show("p-nosession");
+    }
+    enter(st);
   }
 
   function noSession() {
@@ -572,13 +587,14 @@ export function initParticipantView(root) {
       $, client, getTracker: () => tracker,
       onNext: ({ replays }) => {
         const now = tracker?.snapshot() ?? feedbackMark ?? { hidden: 0, blur: 0 };
-        client.log("next_clicked", turn, {
-          data: { hidden_ms: Math.round(now.hidden - (feedbackMark?.hidden ?? 0)), blur_ms: Math.round(now.blur - (feedbackMark?.blur ?? 0)), replays },
-        });
+        const data = { hidden_ms: Math.round(now.hidden - (feedbackMark?.hidden ?? 0)), blur_ms: Math.round(now.blur - (feedbackMark?.blur ?? 0)), replays };
+        if (short) return finishShort(data, $("p-voiceErr"));
+        client.log("next_clicked", turn, { data });
         showSurvey("post");
       },
     });
     show("p-voice");
+    $("p-voiceNext").textContent = short ? COPY.shortFinish : COPY.toSurvey;
     feedbackMark = tracker?.snapshot() ?? { hidden: 0, blur: 0 };
     updateDevPanel();
     voice.start(qid, { devText: f.dev_text, devMode, reveal });
@@ -589,6 +605,8 @@ export function initParticipantView(root) {
     if (f.modality === "voice") return showVoice(qid, f, reveal);
     stage = "feedback";
     show("p-feedback");
+    $("p-toSurvey").textContent = short ? COPY.shortFinish : COPY.toSurvey;
+    $("p-feedbackErr").textContent = "";
     $("p-feedbackText").textContent = f.feedback; // the whole text at once; the participant sees ONLY the feedback
     client.log("feedback_shown", qid, { data: reveal });
     renderDevInfo(f);
@@ -598,11 +616,32 @@ export function initParticipantView(root) {
 
   $("p-toSurvey").addEventListener("click", () => {
     const now = tracker?.snapshot() ?? feedbackMark ?? { hidden: 0, blur: 0 };
-    client.log("next_clicked", turn, {
-      data: { hidden_ms: Math.round(now.hidden - (feedbackMark?.hidden ?? 0)), blur_ms: Math.round(now.blur - (feedbackMark?.blur ?? 0)) },
-    });
+    const data = { hidden_ms: Math.round(now.hidden - (feedbackMark?.hidden ?? 0)), blur_ms: Math.round(now.blur - (feedbackMark?.blur ?? 0)) };
+    if (short) return finishShort(data, $("p-feedbackErr"));
+    client.log("next_clicked", turn, { data });
     showSurvey("post");
   });
+
+  // short mode: leaving the feedback completes the session on the server (next_clicked), then the end screen
+  let finishingShort = false;
+  async function finishShort(data, errEl) {
+    if (finishingShort) return;
+    finishingShort = true;
+    errEl.textContent = "";
+    try {
+      const r = await client.complete({ type: "next_clicked", question_id: turn, data });
+      participantId = r.participant_id ?? participantId;
+    } catch (e) {
+      if (!BLOCKED_STATUS.includes(e.status)) errEl.textContent = COPY.completeFail(e.message);
+      return;
+    } finally {
+      finishingShort = false;
+    }
+    client.close();
+    stopTracker();
+    clearInterval(heartbeat);
+    showEnd();
+  }
 
   // ---------- debriefing, completion ----------
   function showDebrief({ logShown }) {
@@ -631,6 +670,9 @@ export function initParticipantView(root) {
     stage = "done";
     finished = true;
     $("p-paymentLink").href = paymentFormLink(participantId ?? "");
+    $("p-paymentLink").classList.toggle("hidden", short);
+    $("p-endBody").textContent = short ? COPY.endShortBody : COPY.endBody;
+    $("p-endClose").classList.toggle("hidden", short);
     show("p-end");
     updateDevPanel();
   }

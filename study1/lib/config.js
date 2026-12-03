@@ -1,6 +1,8 @@
 // Study 1 runtime settings (server only). Snapshotted into sessions.config at consent.
 
 export const MODALITIES = ["text", "voice"];
+// full: the whole study; short: pilot only (question guide -> question -> self-rating -> feedback -> end), test sessions only
+export const SESSION_MODES = ["full", "short"];
 
 export const SLOT_BLOCK_SIZE = 6;            // stance x modality cells per block
 export const SLOT_BLOCKS = 30;               // 180 slots

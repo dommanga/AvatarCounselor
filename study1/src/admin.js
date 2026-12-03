@@ -125,7 +125,7 @@ setInterval(() => { if (!document.hidden && !$("dlg").open && !$("app").classLis
 
 // ===== participants =====
 const COLS = [
-  { key: "participant_id", label: "참가자", cell: (r) => esc(r.participant_id) + (r.is_test ? ` ${badge("테스트", "gray")}` : "") },
+  { key: "participant_id", label: "참가자", cell: (r) => esc(r.participant_id) + (r.is_test ? ` ${badge("테스트", "gray")}` : "") + (r.mode === "short" ? ` ${badge("짧은 모드", "gray")}` : "") },
   { key: "batch_id", label: "batch", cell: (r) => esc(r.batch_id) },
   { key: "status", label: "상태", cell: (r) => statusBadge(r.status) },
   { key: "current_stage", label: "현재 단계", cell: (r) => esc(STAGE[r.current_stage] ?? r.current_stage) },
@@ -221,7 +221,7 @@ const EVENT_LABEL = {
 };
 const NOISE = new Set(["tab_hidden", "tab_visible", "window_blur", "window_focus", "audio_progress", "stt_restart", "speaker_tone_start", "speaker_tone_stop", "mic_test_attempt"]);
 const AUDIT_LABEL = {
-  issued: "발급", opened: "링크 열림", consented: "동의", slot_assigned: "슬롯 배정", slot_returned: "슬롯 반환", locked: "잠김", abandoned: "이탈 처리",
+  issued: "발급", opened: "링크 열림", consented: "동의", short_started: "짧은 모드 시작", slot_assigned: "슬롯 배정", slot_returned: "슬롯 반환", locked: "잠김", abandoned: "이탈 처리",
   expired: "만료", completed: "완료 처리", debriefed: "디브리핑 확인", retry_granted: "재답변 기회", resumed: "재개", condition_changed: "조건 변경",
   expiry_extended: "만료 연장", destroy_pending: "파기 대기", withdrawn_data_purged: "자료 파기", audio_purged: "음성 파기", stt_judged: "STT 판정", purge_planned: "파기 plan", purge_executed: "파기 실행", exported: "내보내기", queue_dismissed: "큐에서 제거",
   slot_added: "슬롯 추가", slot_deleted: "슬롯 삭제", target_set: "목표 변경", resumed_by_admin: "재개",
@@ -279,7 +279,7 @@ function renderPanel(d) {
     ["consented", "in_progress"].includes(s.status) && a.condition.why && `조건 변경 불가: ${a.condition.why}`,
   ].filter(Boolean);
   $("panel").innerHTML = `
-    <header><strong>${esc(s.participant_id)}</strong>${statusBadge(s.status)}${s.is_test ? badge("테스트", "gray") : ""}<button id="pClose">닫기</button></header>
+    <header><strong>${esc(s.participant_id)}</strong>${statusBadge(s.status)}${s.is_test ? badge("테스트", "gray") : ""}${s.mode === "short" ? badge("짧은 모드", "gray") : ""}<button id="pClose">닫기</button></header>
     <dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
     <div class="actions">
       <button id="pExtend" ${a.extend.why ? "disabled" : ""} title="${esc(a.extend.why ?? "")}">만료 연장</button>
@@ -370,7 +370,7 @@ $("issueForm").addEventListener("submit", async (e) => {
     const test = $("iTest").checked;
     const r = await api("POST", "issue", {
       n: Number($("iN").value), batch: $("iBatch").value.trim(), expires: fromLocalInput($("iExpires").value), test,
-      ...(test && { stance: $("iStance").value, modality: $("iModality").value }), base_url: location.origin,
+      ...(test && { stance: $("iStance").value, modality: $("iModality").value, mode: $("iMode").value }), base_url: location.origin,
     });
     state.issued = r;
     $("issueNote").textContent = "이 화면을 벗어나면 링크를 다시 볼 수 없습니다";
@@ -583,7 +583,7 @@ $("xGo").addEventListener("click", async () => {
   $("xErr").textContent = ""; $("xNote").textContent = "";
   $("xGo").disabled = true;
   try {
-    const q = new URLSearchParams({ incomplete: $("xIncomplete").checked ? "1" : "0", test: $("xTest").checked ? "1" : "0" });
+    const q = new URLSearchParams({ incomplete: $("xIncomplete").checked ? "1" : "0", test: $("xTest").checked ? "1" : "0", short: $("xShort").checked ? "1" : "0" });
     const r = await fetch(`/api/admin/export?${q}`);
     if (r.status === 401) { showLogin(); return; }
     if (!r.ok) { $("xErr").textContent = (await r.json().catch(() => ({}))).error || `HTTP ${r.status}`; return; }

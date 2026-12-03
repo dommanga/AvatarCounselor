@@ -9,6 +9,9 @@ import { SURVEY, orderBlock } from "../lib/survey.js";
 import { sweep } from "../lib/lifecycle.js";
 import { planWithdrawn, planAudio, executePlan } from "../lib/purge.js";
 import { AUDIO_UPLOAD_ENABLED, TTS, THINK_TIME_MS, ANSWER_MAX_MS } from "../lib/config.js";
+import { MODEL, REASONING_EFFORT } from "../lib/llm.js";
+import { issueTokens } from "../lib/issue.js";
+import { buildExport } from "../lib/export.js";
 import { CONSENT } from "../src/consent.js";
 import { configSnapshot } from "../lib/snapshot.js";
 import { normalizeForTts, mp3DurationSeconds } from "../lib/tts.js";
@@ -78,6 +81,8 @@ try {
     && c2.timing?.loading_timeout_ms === 90000 && c2.timing?.feedback_min_wait_ms === 0 && !("text_min_dwell_ms_per_char" in c2.timing));
   const [row] = await sql`SELECT * FROM sessions WHERE id = ${s.id}`;
   check("consented with a cell + snapshot", row.status === "consented" && row.stance && row.modality && row.config?.prompts?.stage1_sha256);
+  check("snapshot records the model, its reasoning effort and the prompt version", row.config.llm.model === MODEL && MODEL === "gpt-6.1-terra"
+    && row.config.llm.reasoning_effort === REASONING_EFFORT && REASONING_EFFORT === "none" && row.config.prompts.version === "v3.2" && row.config.prompts.context_labels === "v3.2");
   check("snapshot records temperatures + timing", row.config.llm.stage1_temperature === 0 && row.config.llm.stage2_temperature === 0.3
     && row.config.app.think_time_ms === THINK_TIME_MS && row.config.app.answer_max_ms === ANSWER_MAX_MS);
   check("consent choices stored", row.consent_withdraw_data === "use" && row.consent_notify === "yes");
@@ -469,6 +474,63 @@ try {
   check("status, condition, slot assignment kept", kept.status === "abandoned" && kept.stance && kept.modality && kept.slot_seq && kept.data_purged_at);
   const [ukept] = await sql`SELECT s.destroy_pending, s.data_purged_at, (SELECT count(*)::int FROM responses r WHERE r.session_id = s.id) AS responses FROM sessions s WHERE s.id = ${u.s.id}`;
   check("a session that chose 'use' is not purged, nor flagged", purged.map((p) => p.participant_id).join() === "TF-010" && ukept.destroy_pending === false && ukept.data_purged_at === null && ukept.responses > 0);
+
+  // ---------- 11b. short mode (pilot): answering instructions -> question -> self-rating -> feedback -> end ----------
+  { // own scope: the names below are used by earlier sections
+    const sh = await issue("TF-SH1", { test: true, mode: "short", stance: "direct", modality: "text" });
+    const SH = tab(sh);
+    const sc = await SH.claim();
+    check("short: first open says mode short (the page skips the consent screen)", sc.screen === "consent" && sc.mode === "short");
+    check("short: the consent route is refused", (await SH.consent()).code === 400);
+    const ss = await SH.start();
+    check("short: start -> answering instructions first", ss.screen === "active" && ss.resume_to?.to === "question_guide" && ss.mode === "short");
+    const [shRow] = await sql`SELECT * FROM sessions WHERE id = ${sh.id}`;
+    check("short: started without a consent record, snapshot taken", shRow.status === "consented" && shRow.consent_version === null && shRow.consent_withdraw_data === null
+      && shRow.consent_notify === null && shRow.config?.llm?.model === MODEL && shRow.config?.prompts?.version === "v3.2");
+    check("short: audit says short_started, not consented", (await sql`SELECT action FROM audit_log WHERE session_id = ${sh.id} AND action IN ('short_started', 'consented')`).map((a) => a.action).join() === "short_started");
+    check("short: no consent form", (await SH.consentPdf()).code === 404);
+    check("short: starting again changes nothing", (await SH.start()).resume_to?.to === "question_guide"
+      && (await sql`SELECT count(*)::int AS n FROM audit_log WHERE session_id = ${sh.id} AND action = 'short_started'`)[0].n === 1);
+    check("short: pre-survey refused", (await SH.survey("pre", SURVEY.pre[0].block, fill(SURVEY.pre[0]))).code === 400);
+    await SH.event("question_guide_shown"); await SH.event("question_shown", "q2"); await SH.event("answer_start", "q2");
+    check("short: answer accepted", (await SH.say(1, GOOD_ANSWER)).state === "pending");
+    check("short: self-rating accepted", (await SH.survey("mid", SURVEY.mid[0].block, fill(SURVEY.mid[0]))).code === 200);
+    check("short: next before the feedback was shown is refused", (await SH.event("next_clicked", "q2")).code === 400);
+    const shf = await SH.waitFeedback();
+    check("short: feedback generated", shf.state === "done" && shf.feedback?.length > 0, shf.error);
+    await SH.event("feedback_shown", "q2", { loading_ms: 1000, min_wait_ms: 0 });
+    check("short: post-survey completion refused", (await SH.event("survey_post_submitted")).code === 400);
+    const shDone = await SH.event("next_clicked", "q2", { hidden_ms: 0, blur_ms: 0 });
+    const [shEnd] = await sql`SELECT status, valid, current_stage, completed_at FROM sessions WHERE id = ${sh.id}`;
+    check("short: leaving the feedback completes the session (no attention checks, no debriefing)", shDone.code === 200 && shDone.stage === "done"
+      && shEnd.status === "completed" && shEnd.valid === null && shEnd.current_stage === "done" && shEnd.completed_at);
+    const shAgain = await tab(sh).claim();
+    check("short: reopening shows the end screen, not the debriefing", shAgain.screen === "completed" && shAgain.resume_to?.to === "done");
+    check("short: no debriefing route", (await tab(sh).debrief("shown")).code !== 200);
+    // never on a real session
+    const rs = await issue("TF-SH2");
+    const RS = tab(rs); await RS.claim();
+    check("short: a real session cannot start without consent", (await RS.start()).code === 403 && (await sql`SELECT status FROM sessions WHERE id = ${rs.id}`)[0].status === "opened");
+    const ts = await issue("TF-SH3", { test: true });
+    const TS = tab(ts); await TS.claim();
+    check("short: a full-mode test session cannot either", (await TS.start()).code === 403);
+    let issueErr = null;
+    try { await issueTokens({ n: 1, batch: "TFX", test: false, mode: "short" }); } catch (e) { issueErr = e; }
+    check("short: issuing a real short-mode link is refused", issueErr?.status === 400);
+    let dbErr = null;
+    try { await sql`UPDATE sessions SET mode = 'short' WHERE id = ${rs.id}`; } catch (e) { dbErr = e; }
+    check("short: the database refuses short mode on a real session", dbErr !== null && (await sql`SELECT mode FROM sessions WHERE id = ${rs.id}`)[0].mode === "full");
+    dbErr = null;
+    try { await sql`UPDATE sessions SET is_test = false WHERE id = ${sh.id}`; } catch (e) { dbErr = e; }
+    check("short: a short-mode session cannot be turned into a real one", dbErr !== null);
+    // export: left out by default and by include_test, in with include_short
+    const pidsOf = (x) => x.files["sessions.csv"];
+    const exDefault = await buildExport({ includeIncomplete: true, includeTest: true });
+    const exShort = await buildExport({ includeShort: true });
+    check("short: export leaves short-mode sessions out by default (also with include_test)", !pidsOf(await buildExport()).includes("TF-SH1") && !pidsOf(exDefault).includes("TF-SH1") && pidsOf(exDefault).includes("TF-SH3"));
+    check("short: include_short brings them in, marked mode short, with their answer", pidsOf(exShort).includes("TF-SH1,TEST,true,short,") && exShort.files["answers.csv"].includes("TF-SH1,q2,")
+      && exShort.manifest.filter.include_short === true && !pidsOf(exShort).includes("TF-SH3"));
+  }
 
   // ---------- 12. audio upload -> verified -> purge (needs Blob credentials) ----------
   if (!AUDIO_UPLOAD_ENABLED || !(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN)) {

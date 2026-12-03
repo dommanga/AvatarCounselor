@@ -25,7 +25,7 @@ process.env.AUDIO_UPLOAD_ENABLED = args.audio ? "true" : "false"; // read by lib
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { requireTestDb } = await import("./cli.js");
 requireTestDb();
-const { createHarness, sleep } = await import("./test-lib.js");
+const { createHarness, sleep, dbRetries } = await import("./test-lib.js");
 const { default: handler } = await import("../api/session/[action].js");
 const adminHandler = (await import("../api/admin/[action].js")).default;
 const researcherHandler = (await import("../api/researcher/[action].js")).default;
@@ -39,6 +39,9 @@ const { missingCopyKeys } = await import("./check-copy.js");
 
 const H = createHarness();
 const { sql, check } = H;
+// This test's own participant ids (UI-*, UIA-*, harness batch TEST) and the links it issues through /admin (batch UIAT).
+// A run that died before its cleanup leaves them behind, and a rerun would collide with them: remove those first.
+await H.removeLeftovers(await sql`SELECT id, participant_id FROM sessions WHERE (participant_id ~ '^UIA?-' AND batch_id = 'TEST') OR batch_id = 'UIAT'`);
 const haveBlob = !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
 let ttsRequests = 0; // ElevenLabs requests made by the handler in this process
 const realFetch = globalThis.fetch;
@@ -466,7 +469,8 @@ try {
     const allStopped = () => pa.ev(`window.__aud.every((a) => a.paused && a.currentTime === 0)`);
     const openRow = async (pid) => {
       await pa.ev(`[...document.querySelectorAll("#sttTable tr.row")].find((tr) => tr.textContent.includes("${pid}")).click()`);
-      await pa.waitFor(`document.querySelector("#panel header strong")?.textContent === "${pid}" && !!document.getElementById("sttSave")`, 10000, `panel of ${pid}`);
+      // a closed panel keeps its old content: wait until it is open again, or the old audio elements would be primed and then replaced
+      await pa.waitFor(`document.getElementById("panel").classList.contains("open") && document.querySelector("#panel header strong")?.textContent === "${pid}" && !!document.getElementById("sttSave")`, 10000, `panel of ${pid}`);
     };
     check("voice check: two recordings (attempt 1 and 2) are offered", (await prime()) === 2);
     await playAt(0); await playAt(1);
@@ -777,6 +781,39 @@ try {
     } finally { delete TEST_OVERRIDES.feedback_min_wait_ms; delete TEST_OVERRIDES.loading_timeout_ms; }
   }
 
+  // ---------- S: short mode (pilot): answering instructions -> question -> self-rating -> feedback -> end ----------
+  {
+    const sh = await H.issue("UI-S", { test: true, mode: "short", stance: "direct", modality: "text" });
+    const ps = await newPage();
+    await ps.send("Page.addScriptToEvaluateOnNewDocument", { source: STUB });
+    await ps.send("Page.navigate", { url: `http://localhost:${PORT}/s/${sh.token}` });
+    await ps.waitFor(`${ps.screen("p-qguide")} || ${ps.screen("p-consent")} || ${ps.screen("p-device")}`, 20000, "first screen of a short-mode link");
+    check("short mode: the link opens at the answering instructions (no consent, device test, pre-survey or scenario)", await ps.ev(ps.screen("p-qguide"))
+      && (await ps.ev(`document.getElementById("p-consentFloat").classList.contains("hidden")`)));
+    await ps.click("p-qguideStart");
+    await ps.waitFor(ps.screen("p-question"), 5000, "question screen (short mode)");
+    await ps.click("p-startBtn");
+    await ps.waitFor(`!document.getElementById("p-answering").classList.contains("hidden")`, 10000, "answering panel (short mode)");
+    await sleep(4500);
+    await ps.click("p-doneBtn");
+    await ps.waitFor(`${ps.screen("p-survey")} && document.getElementById("p-surveyProgress").textContent === ${JSON.stringify(COPY.surveyProgress.mid)}`, 30000, "self-rating (short mode)");
+    await runSurvey(ps, "mid", await storedOrder(sh.id), `${ps.screen("p-loading")} || ${ps.screen("p-feedback")}`);
+    await ps.waitFor(ps.screen("p-feedback"), 60000, "feedback (short mode)");
+    check("short mode: the feedback button says 마치기", (await ps.ev(`document.getElementById("p-toSurvey").textContent`)) === COPY.shortFinish);
+    await ps.click("p-toSurvey");
+    await ps.waitFor(ps.screen("p-end"), 20000, "end screen (short mode)");
+    check("short mode: end screen without the payment link", (await ps.ev(`document.getElementById("p-paymentLink").classList.contains("hidden")`))
+      && (await ps.ev(`document.getElementById("p-endBody").textContent`)) === COPY.endShortBody);
+    const [se] = await sql`SELECT status, valid, current_stage FROM sessions WHERE id = ${sh.id}`;
+    const seTypes = (await sql`SELECT type FROM events WHERE session_id = ${sh.id} ORDER BY seq`).map((e) => e.type);
+    check("short mode: completed in the DB; no pre-survey, scenario or post-survey on the way", se.status === "completed" && se.valid === null && se.current_stage === "done"
+      && seTypes.includes("feedback_shown") && seTypes.includes("next_clicked") && !seTypes.some((t) => ["device_test_done", "survey_pre_submitted", "scenario_shown", "survey_post_submitted"].includes(t))
+      && (await sql`SELECT count(*)::int AS n FROM responses WHERE session_id = ${sh.id} AND phase <> 'mid'`)[0].n === 0);
+    await ps.reloadTo("p-end");
+    check("short mode: reopening shows the end screen again", await ps.ev(ps.screen("p-end")));
+    ps.close();
+  }
+
   // ---------- D: voice condition ----------
   if (!haveBlob || !process.env.ELEVENLABS_API_KEY) {
     console.log("SKIP  voice condition (needs ELEVENLABS_API_KEY and Blob credentials)");
@@ -865,6 +902,7 @@ try {
   }
   await sleep(1500);
   await H.cleanup();
+  if (dbRetries.count) console.log(`database requests retried after a dropped connection: ${dbRetries.count}`);
   fs.rmSync(profile, { recursive: true, force: true });
 }
 H.finish();

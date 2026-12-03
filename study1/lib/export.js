@@ -11,17 +11,17 @@ import { codebookCsv } from "./codebook.js";
 import { zipFiles } from "./zip.js";
 import { toCsv } from "../src/admin-csv.js";
 
-export const EXPORT_SCHEMA = 1;
+export const EXPORT_SCHEMA = 2; // 2: sessions.csv gains mode and llm_reasoning_effort
 export const BOM = "﻿"; // Excel reads UTF-8 CSV with Korean text correctly only with it
 
 const SESSION_COLS = [
-  "participant_id", "batch_id", "is_test", "stance", "modality", "status", "current_stage", "valid", "attention_checks_failed",
+  "participant_id", "batch_id", "is_test", "mode", "stance", "modality", "status", "current_stage", "valid", "attention_checks_failed",
   "issued_at", "opened_at", "consented_at", "completed_at", "ended_at", "debriefed_at", "last_activity_at",
   "resumed", "resume_count", "retry_used", "answer_short", "answer_truncated", "injected", "lock_reason", "destroy_pending",
   "consent_withdraw_data", "consent_notify", "data_purged_at", "audio_purged_at",
   "stt_quality", "stt_note", "stt_judged_at", "stt_restart_count",
   "ready_after_ms", "reveal_after_ms", "min_wait_ms", "loading_ms", "audio_seconds",
-  "llm_model", "stage1_sha256", "stage2_sha256", "tts_model_id", "commit_sha", "survey_version",
+  "llm_model", "llm_reasoning_effort", "stage1_sha256", "stage2_sha256", "tts_model_id", "commit_sha", "survey_version",
 ];
 const LONG_COLS = ["participant_id", "phase", "block_id", "scale_id", "item_id", "value", "display_order", "shown_text", "created_at"];
 const ANSWER_COLS = ["participant_id", "question_id", "attempt", "status", "stance", "model", "transcript", "client_transcript", "stage1_raw", "scores", "strong", "weak", "context",
@@ -32,7 +32,7 @@ const AUDIO_COLS = ["participant_id", "question_id", "text_original", "text_tts"
   "model_id", "voice_id", "voice_settings", "output_format", "request_id", "created_at"];
 export const EXPORT_COLUMNS = { "sessions.csv": SESSION_COLS, "responses_long.csv": LONG_COLS, "answers.csv": ANSWER_COLS, "events.csv": EVENT_COLS, "feedback_timing.csv": TIMING_COLS, "feedback_audio.csv": AUDIO_COLS };
 // sha256 of EXPORT_COLUMNS (wide csv: participant_id + one column per item id, not pinned). Update together with EXPORT_SCHEMA.
-export const EXPORT_COLUMNS_FINGERPRINT = { 1: "6478f1606b7e816ff0c132aaf032e1f2a2ab54b411ead73715092965849ee05d" };
+export const EXPORT_COLUMNS_FINGERPRINT = { 1: "6478f1606b7e816ff0c132aaf032e1f2a2ab54b411ead73715092965849ee05d", 2: "c5eafbe25a923638f2a2e46df7bda328c1ee14828782247888c94db43eadb33a" };
 export const fingerprintOf = (cols) => crypto.createHash("sha256").update(JSON.stringify(cols)).digest("hex");
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v);
@@ -46,10 +46,13 @@ const plainValue = (v) => {
 const prep = (rows) => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, plainValue(v)])));
 const csv = (rows, cols) => BOM + toCsv(prep(rows), cols);
 
-export async function buildExport({ includeIncomplete = false, includeTest = false } = {}) {
+// Short-mode sessions (pilot, test only) come in only with includeShort, whatever includeTest says; includeTest covers full-mode test sessions.
+export async function buildExport({ includeIncomplete = false, includeTest = false, includeShort = false } = {}) {
   const sql = db();
   const sessions = await sql`
-    SELECT * FROM sessions WHERE (${includeTest}::boolean OR NOT is_test) AND (${includeIncomplete}::boolean OR status = 'completed')
+    SELECT * FROM sessions
+    WHERE (CASE WHEN mode = 'short' THEN ${includeShort}::boolean ELSE (${includeTest}::boolean OR NOT is_test) END)
+      AND (${includeIncomplete}::boolean OR status = 'completed')
     ORDER BY participant_id`;
   const ids = sessions.map((s) => s.id);
   const q = (text) => sql.query(text, [ids]);
@@ -75,7 +78,7 @@ export async function buildExport({ includeIncomplete = false, includeTest = fal
       answer_short: as.some((a) => a.answer_short), answer_truncated: as.some((a) => a.answer_truncated), injected: as.some((a) => a.injected),
       stt_restart_count: (eventsBy.get(s.id) ?? []).filter((e) => e.type === "stt_restart").length,
       ready_after_ms: t?.ready_after_ms, reveal_after_ms: t?.reveal_after_ms, min_wait_ms: t?.min_wait_ms, loading_ms: t?.loading_ms, audio_seconds: au?.audio_seconds,
-      llm_model: cfg.llm?.model, stage1_sha256: cfg.prompts?.stage1_sha256, stage2_sha256: cfg.prompts?.stage2_sha256,
+      llm_model: cfg.llm?.model, llm_reasoning_effort: cfg.llm?.reasoning_effort, stage1_sha256: cfg.prompts?.stage1_sha256, stage2_sha256: cfg.prompts?.stage2_sha256,
       tts_model_id: cfg.tts?.model_id, commit_sha: cfg.app?.commit, survey_version: s.survey_version,
     };
   });
@@ -114,7 +117,7 @@ export async function buildExport({ includeIncomplete = false, includeTest = fal
   const manifest = {
     export_schema: EXPORT_SCHEMA,
     exported_at: new Date().toISOString(),
-    filter: { include_incomplete: includeIncomplete, include_test: includeTest },
+    filter: { include_incomplete: includeIncomplete, include_test: includeTest, include_short: includeShort },
     survey_versions: [...new Set(sessions.map((s) => s.survey_version).filter(Boolean))].sort(),
     codebook_survey_version: SURVEY.version,
     commit_sha: [...new Set(sessions.map((s) => s.config?.app?.commit).filter(Boolean))],
@@ -128,8 +131,8 @@ export async function buildExport({ includeIncomplete = false, includeTest = fal
 }
 
 // -> { zip: Buffer, manifest, name }; also written to audit_log
-export async function exportZip({ includeIncomplete = false, includeTest = false, actor = "admin" } = {}) {
-  const { files, manifest } = await buildExport({ includeIncomplete, includeTest });
+export async function exportZip({ includeIncomplete = false, includeTest = false, includeShort = false, actor = "admin" } = {}) {
+  const { files, manifest } = await buildExport({ includeIncomplete, includeTest, includeShort });
   const zip = zipFiles(Object.entries(files).map(([name, data]) => ({ name, data })));
   await db()`INSERT INTO audit_log (actor, action, detail)
     VALUES (${actor}, 'exported', ${JSON.stringify({ filter: manifest.filter, sessions: manifest.files["sessions.csv"].rows, files: Object.fromEntries(Object.entries(manifest.files).filter(([, v]) => v.rows !== undefined).map(([k, v]) => [k, v.rows])), bytes: zip.length })}::jsonb)`;

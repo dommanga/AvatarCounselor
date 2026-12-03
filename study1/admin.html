@@ -154,6 +154,7 @@
           <label class="inline" style="flex-direction:row;align-items:center;margin-bottom:4px"><input type="checkbox" id="iTest" />테스트</label>
           <label class="testonly hidden">stance<select id="iStance"></select></label>
           <label class="testonly hidden">modality<select id="iModality"></select></label>
+          <label class="testonly hidden">모드<select id="iMode"><option value="full">전체</option><option value="short">짧은 모드 (파일럿)</option></select></label>
           <button class="primary" type="submit">발급</button>
         </form>
         <div class="err" id="issueErr"></div>
@@ -224,10 +225,11 @@
         <div class="toolbar">
           <label class="inline"><input type="checkbox" id="xIncomplete" />미완료 포함</label>
           <label class="inline"><input type="checkbox" id="xTest" />테스트 포함</label>
+          <label class="inline"><input type="checkbox" id="xShort" />짧은 모드 포함 (파일럿 판정용)</label>
           <button class="primary" id="xGo">내보내기 (zip)</button><span class="muted" id="xNote"></span>
         </div>
         <div class="err" id="xErr"></div>
-        <p class="muted">기본은 테스트를 뺀 완료 세션입니다. 답변 transcript에는 참가자가 말한 고유명사가 있을 수 있습니다.</p>
+        <p class="muted">기본은 테스트와 짧은 모드를 뺀 완료 세션입니다. 짧은 모드 세션은 [짧은 모드 포함]일 때만 들어갑니다 ([테스트 포함]과 별개). 답변 transcript에는 참가자가 말한 고유명사가 있을 수 있습니다.</p>
       </section>
 
       <section id="v-audit" class="hidden">

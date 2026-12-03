@@ -1,4 +1,4 @@
-# Fake data for the analysis pipeline: an export zip in the real format (EXPORT_SCHEMA 1) with effects of known size.
+# Fake data for the analysis pipeline: an export zip in the real format (EXPORT_SCHEMA 2) with effects of known size.
 seed: 20260301
 n_per_cell: 30            # completed, valid, non-test participants per stance x modality cell
 extra:                    # sessions that the default filters of the pipeline must remove

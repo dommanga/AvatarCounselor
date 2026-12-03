@@ -125,8 +125,9 @@ export const idleTooLong = (s) =>
 // ---------- condition assignment (at consent) ----------
 // Serialized by a transaction-scoped advisory lock; the session row is locked FOR UPDATE so a double
 // click can't assign twice. Refill queue first (oldest return), then the next never-used sequence slot.
-// choices: { withdraw_data: use | destroy, notify: yes | no } (validated by the caller)
-// -> { status, assigned, exhausted? }
+// choices: { withdraw_data: use | destroy, notify: yes | no } (validated by the caller), or null for a short-mode
+// session (pilot, test sessions only), which starts without the consent screen at the answering instructions.
+// -> { status, assigned, exhausted?, wrong_mode? }
 export async function consent(sessionId, choices) {
   return withTransaction(async (c) => {
     // sweep first (frees slots before choosing; safe concurrently), then serialize only the pick itself
@@ -135,6 +136,8 @@ export async function consent(sessionId, choices) {
     const { rows: [s] } = await c.query("SELECT * FROM sessions WHERE id = $1 FOR UPDATE", [sessionId]);
     if (!s) throw new Error("session not found");
     if (s.status !== "opened") return { status: s.status, assigned: false };
+    const short = s.mode === "short";
+    if (short !== (choices === null) || (short && !s.is_test)) return { status: s.status, assigned: false, wrong_mode: true };
 
     let { stance, modality } = s; // test sessions: preset at issuance, no slot
     if (!s.is_test) {
@@ -147,14 +150,16 @@ export async function consent(sessionId, choices) {
     }
     await c.query(`
       UPDATE sessions SET status = 'consented', consented_at = now(), last_activity_at = now(), updated_at = now(),
-             stance = $2, modality = $3, current_stage = 'device_test', config = $4, survey_version = $5,
+             stance = $2, modality = $3, current_stage = $10, config = $4, survey_version = $5,
              consent_withdraw_data = $6, consent_notify = $7, survey_order = $8, consent_version = $9
       WHERE id = $1`, [s.id, stance, modality, JSON.stringify(configSnapshot(stance, modality)), SURVEY.version ?? null,
-                       choices.withdraw_data, choices.notify, JSON.stringify(buildSurveyOrder()), CONSENT.version]);
-    await c.query("INSERT INTO events (id, session_id, type) VALUES ($1, $2, 'consented')", [crypto.randomUUID(), s.id]);
-    await c.query(`INSERT INTO audit_log (actor, action, session_id, detail) VALUES ('system', 'consented', $1,
+                       choices?.withdraw_data ?? null, choices?.notify ?? null, JSON.stringify(buildSurveyOrder()), short ? null : CONSENT.version,
+                       short ? "question_guide" : "device_test"]);
+    const action = short ? "short_started" : "consented"; // short mode: no consent was given in the app
+    await c.query("INSERT INTO events (id, session_id, type) VALUES ($1, $2, $3)", [crypto.randomUUID(), s.id, action]);
+    await c.query(`INSERT INTO audit_log (actor, action, session_id, detail) VALUES ('system', $3, $1,
       $2::jsonb || jsonb_build_object('consented_at_kst', to_char(now() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS')))`,
-      [s.id, JSON.stringify({ stance, modality, is_test: s.is_test, consent_version: CONSENT.version, ...choices })]);
+      [s.id, JSON.stringify({ stance, modality, is_test: s.is_test, mode: s.mode, consent_version: short ? null : CONSENT.version, ...choices }), action]);
     return { status: "consented", assigned: true };
   });
 }

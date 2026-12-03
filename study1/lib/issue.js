@@ -6,15 +6,16 @@ import crypto from "crypto";
 import { withTransaction } from "./db.js";
 import { newParticipantToken } from "./auth.js";
 import { weekEndKST } from "./lifecycle.js";
-import { MODALITIES } from "./config.js";
+import { MODALITIES, SESSION_MODES } from "./config.js";
 import { CONDITIONS } from "../src/questions.js";
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 
 // n: how many; batch: e.g. W1; expires: Date | ISO string | null (default: Sunday 23:59:59 KST of this week);
 // test: a test session (T1-xxx, preset stance + modality, no slot); actor: 'script' | 'admin'
-// -> { rows: [{ participant_id, token }], expires_at: Date, test }
-export async function issueTokens({ n, batch, expires = null, test = false, stance = null, modality = null, actor = "script" }) {
+// mode: 'full' | 'short' (pilot: question guide -> question -> self-rating -> feedback -> end; test sessions only)
+// -> { rows: [{ participant_id, token }], expires_at: Date, test, mode }
+export async function issueTokens({ n, batch, expires = null, test = false, stance = null, modality = null, mode = "full", actor = "script" }) {
   const count = Number(n);
   if (!Number.isInteger(count) || count < 1 || count > 200) throw bad("개수는 1–200 사이의 정수입니다.");
   if (!/^[A-Za-z0-9_-]{1,16}$/.test(batch || "")) throw bad("batch는 영문·숫자·-·_ 1–16자입니다 (예: W1).");
@@ -26,6 +27,8 @@ export async function issueTokens({ n, batch, expires = null, test = false, stan
   } else if (stance || modality) {
     throw bad("stance·modality 지정은 테스트 세션에만 쓸 수 있습니다 (실제 세션은 동의 시 배정됩니다).");
   }
+  if (!SESSION_MODES.includes(mode)) throw bad(`mode는 ${SESSION_MODES.join("|")} 중 하나입니다.`);
+  if (mode === "short" && !test) throw bad("짧은 모드는 테스트 세션에만 쓸 수 있습니다.");
   const prefix = test ? "T1" : "S1";
 
   const rows = await withTransaction(async (c) => {
@@ -38,14 +41,14 @@ export async function issueTokens({ n, batch, expires = null, test = false, stan
       const id = crypto.randomUUID();
       const { token, hash } = newParticipantToken();
       await c.query(
-        `INSERT INTO sessions (id, participant_id, batch_id, is_test, token_hash, expires_at, stance, modality)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [id, pid, batch, test, hash, expiresAt.toISOString(), test ? stance : null, test ? modality : null]);
+        `INSERT INTO sessions (id, participant_id, batch_id, is_test, token_hash, expires_at, stance, modality, mode)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [id, pid, batch, test, hash, expiresAt.toISOString(), test ? stance : null, test ? modality : null, mode]);
       await c.query("INSERT INTO audit_log (actor, action, session_id, detail) VALUES ($1, 'issued', $2, $3)",
-        [actor, id, JSON.stringify({ batch, expires_at: expiresAt.toISOString(), is_test: test })]);
+        [actor, id, JSON.stringify({ batch, expires_at: expiresAt.toISOString(), is_test: test, mode })]);
       out.push({ participant_id: pid, token });
     }
     return out;
   });
-  return { rows, expires_at: expiresAt, test };
+  return { rows, expires_at: expiresAt, test, mode };
 }

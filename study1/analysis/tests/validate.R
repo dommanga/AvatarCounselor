@@ -27,7 +27,7 @@ td <- file.path(work, "unz"); dir.create(td); unzip(zipf, exdir = td)
 sess <- read.csv(file.path(td, "sessions.csv"), stringsAsFactors = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
 wide <- read.csv(file.path(td, "responses_wide.csv"), stringsAsFactors = FALSE, check.names = FALSE, fileEncoding = "UTF-8-BOM")
 man <- jsonlite::fromJSON(file.path(td, "manifest.json"), simplifyVector = FALSE)
-check("export has the real format: schema 1, all files, BOM", man$export_schema == 1 && all(c("sessions.csv", "responses_long.csv", "responses_wide.csv", "answers.csv", "events.csv", "feedback_timing.csv", "feedback_audio.csv", "codebook.csv", "survey_items.json") %in% list.files(td))
+check("export has the real format: schema 2, all files, BOM", man$export_schema == 2 && all(c("sessions.csv", "responses_long.csv", "responses_wide.csv", "answers.csv", "events.csv", "feedback_timing.csv", "feedback_audio.csv", "codebook.csv", "survey_items.json") %in% list.files(td))
       && identical(readBin(file.path(td, "sessions.csv"), "raw", 3), as.raw(c(0xef, 0xbb, 0xbf))))
 
 # ---------- main run ----------
@@ -105,7 +105,7 @@ check("the report says exploratory analyses are exploratory", grepl("탐색적",
 
 # ---------- unknown version stops ----------
 bad <- file.path(work, "bad"); dir.create(bad); unzip(zipf, exdir = bad)
-mj <- readLines(file.path(bad, "manifest.json"), warn = FALSE); writeLines(sub('"export_schema": 1', '"export_schema": 99', mj), file.path(bad, "manifest.json"))
+mj <- readLines(file.path(bad, "manifest.json"), warn = FALSE); writeLines(sub('"export_schema": 2', '"export_schema": 99', mj), file.path(bad, "manifest.json"))
 bz <- file.path(work, "bad.zip"); owd <- setwd(bad); zip(bz, list.files(bad), flags = "-q -X"); setwd(owd)
 rb <- run("run.R", "--export", bz, "--out", file.path(work, "out_bad"))
 check("an unknown export_schema stops the run", rb$status != 0 && any(grepl("unknown export_schema", rb$out)))

@@ -1,10 +1,11 @@
 {
-  "export_schema": 1,
+  "export_schema": 2,
   "files": {
     "sessions.csv": [
       "participant_id",
       "batch_id",
       "is_test",
+      "mode",
       "stance",
       "modality",
       "status",
@@ -40,6 +41,7 @@
       "loading_ms",
       "audio_seconds",
       "llm_model",
+      "llm_reasoning_effort",
       "stage1_sha256",
       "stage2_sha256",
       "tts_model_id",

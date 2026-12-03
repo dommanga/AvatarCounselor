@@ -125,3 +125,10 @@ Apply with: `node study1/scripts/gen-prompts.js --src experiment/prompts/<v3.2 o
 - `study1/prompts.js` generated from `v3.2/`; it now exports `PROMPT_VERSION = "v3.2"`, and each session's settings snapshot
   records `prompts.version` and `prompts.context_labels` next to the prompt hashes.
 - The app model is unchanged (`gpt-4o`, `study1/lib/llm.js`); the v3.x calibration was run with gpt-6.1-terra.
+
+## App model gpt-6.1-terra — Phase 7b-1f (before the pilot)
+- `study1/lib/llm.js`: `MODEL = "gpt-6.1-terra"`, `REASONING_EFFORT = "none"` (sent as `reasoning_effort`), the model and
+  setting the v3.x calibration used. Temperatures unchanged (Stage 1 = 0, Stage 2 = 0.3); prompts unchanged (v3.2).
+- The settings snapshot records `llm.reasoning_effort` next to `llm.model`; the export (EXPORT_SCHEMA 2) has
+  `llm_reasoning_effort` and `mode` in sessions.csv.
+- `scripts/model-compare.js` keeps gpt-4o as its baseline (it no longer follows the app model).

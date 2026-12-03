@@ -24,7 +24,8 @@ import { LLM } from "../lib/config.js";
 import { withRetries, isTransientStatus, retryAfterMs } from "../lib/retry.js";
 import { STAGE1 as APP_STAGE1, STAGE2 as APP_STAGE2 } from "../prompts.js";
 import { ELEMENTS, parseStage1, selectStrong, selectWeak, buildContext, extractFeedback } from "../lib/pipeline.js";
-import { MODEL as BASELINE, STAGE1_TEMP, STAGE2_TEMP } from "../lib/llm.js";
+import { STAGE1_TEMP, STAGE2_TEMP } from "../lib/llm.js";
+const BASELINE = "gpt-4o"; // the app model until Phase 7b-1f (the app now runs gpt-6.1-terra, effort none: lib/llm.js)
 import { CORPUS } from "../src/corpus.js";
 import { QUESTIONS, CONDITIONS } from "../src/questions.js";
 
@@ -55,7 +56,7 @@ const SESSIONS = 180; // 30 blocks x 6 cells (lib/config.js SLOT_BLOCKS); one St
 
 // USD per 1M tokens. Source: OpenAI model pages (developers.openai.com/api/docs/models/<id>), checked 2026-11-30.
 const MODELS = [
-  { id: BASELINE, efforts: [null], price: { in: 2.5, cached: 1.25, out: 10 }, note: "현재 앱 모델(기준선). OpenAI 모델 페이지에서 Deprecated로 표시됨" },
+  { id: BASELINE, efforts: [null], price: { in: 2.5, cached: 1.25, out: 10 }, note: "Phase 7b-1f 전까지의 앱 모델(기준선). OpenAI 모델 페이지에서 Deprecated로 표시됨" },
   { id: "gpt-6-luna", efforts: ["none", "low"], price: { in: 0.10, cached: 0.01, out: 0.50 } },
   { id: "gpt-6.1-terra", efforts: ["none", "low"], price: { in: 1, cached: 0.05, out: 5 } },
   { id: "gpt-6.2-sol", efforts: ["none", "low"], price: { in: 2, cached: 0.1, out: 10 }, note: "reasoning.effort none을 API가 거부한다고 문서에 명시" },
