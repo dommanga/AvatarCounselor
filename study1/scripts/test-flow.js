@@ -312,7 +312,8 @@ try {
 
   // ---------- 10b. the screen-only hint under the question never reaches the LLM ----------
   // screen-only wording: the hint under the question (if copy.js has one), the answer instructions, and the phrase they share
-  const screenOnly = [COPY.questionHints?.q2, ...COPY.qguideItems, "어떤 경험이든"].filter(Boolean);
+  const guideItems = COPY.qguideItems(THINK_TIME_MS, ANSWER_MAX_MS);
+  const screenOnly = [COPY.questionHints?.q2, ...guideItems, ...guideItems.map((t) => t.replace(/\*\*/g, "")), "어떤 경험이든"].filter(Boolean);
   check("the question text itself carries none of the screen-only wording", screenOnly.every((t) => !QUESTIONS.q2.includes(t)));
   check("LLM requests were captured, and carry the question", sentToLLM.length >= 4 && sentToLLM.filter((b) => b.includes(QUESTIONS.q2)).length >= 2, `${sentToLLM.length} requests`);
   check("... none of them contains any of it", sentToLLM.every((b) => screenOnly.every((t) => !b.includes(t))));

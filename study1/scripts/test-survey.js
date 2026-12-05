@@ -40,13 +40,16 @@ try {
       const r = rangeOf(i, b), a = Object.keys(anchorsOf(i, b)).map(Number);
       if (!r || typeof i.reverse !== "boolean" || a.length < 2 || !a.every((v) => v >= r[0] && v <= r[1])) return false;
       if (!a.includes(r[0]) || !a.includes(r[1])) return false; // both ends are labelled
+      if (a.some((v) => v !== r[0] && v !== r[1])) return false;  // ... and only the ends: the page shows them on the two sides of one row
     }
     return true;
   });
   check("every item has scale, type, range, anchors, reverse (scaled items)", metaOk);
   check("attention checks: AT1 (2) and AT2 (8), fixed, nothing else is a check or fixed",
     all.filter((x) => x.i.check).map((x) => `${x.i.id}=${x.i.check.correct}`).join() === "AT1=2,AT2=8" && all.filter((x) => x.i.fixed).map((x) => x.i.id).join() === "AT1,AT2");
-  check("ISE: 1-7, labels at 1 / 4 / 7", JSON.stringify(anchorsOf(item("ISE1"), block("pre", "pre_ise"))) === JSON.stringify({ 1: "전혀 아니다", 4: "어느 정도", 7: "매우 그렇다" })
+  check("ISE: 1-5, labels only at 1 (전혀 자신 없다) and 5 (완전히 자신 있다), survey version 2026-12-05.1 or later",
+    block("pre", "pre_ise").range.join() === "1,5" && JSON.stringify(anchorsOf(item("ISE1"), block("pre", "pre_ise"))) === JSON.stringify({ 1: "전혀 자신 없다", 5: "완전히 자신 있다" })
+    && block("pre", "pre_ise").items.every((i) => rangeOf(i, block("pre", "pre_ise")).join() === "1,5") && SURVEY.version >= "2026-12-05.1"
     && block("pre", "pre_ise").stem === "다음 각 항목을 성공적으로 해낼 수 있다고 얼마나 자신하나요?" && block("pre", "pre_ise").instruction === "자신을 가장 잘 나타내는 응답을 골라 주세요.");
   const smi = block("pre", "pre_smi"), fpq = block("post", "post_fpq");
   check("SMI: 1-7 agree scale, two groups with their stems, AT1 between them",
@@ -107,6 +110,8 @@ try {
   const ise = block("pre", "pre_ise");
   check("incomplete block refused", (await T.survey("pre", "pre_ise", { ISE1: 1 })).code === 400);
   check("out-of-range score refused", (await T.survey("pre", "pre_ise", { ...fill(ise), ISE1: 8 })).code === 400);
+  check("ISE is a 5-point scale: 6 and 0 are refused, the test fill stays within 1-5", (await T.survey("pre", "pre_ise", { ...fill(ise), ISE1: 6 })).code === 400
+    && (await T.survey("pre", "pre_ise", { ...fill(ise), ISE1: 0 })).code === 400 && Object.values(fill(ise)).every((v) => v >= 1 && v <= 5));
   check("age must be 10-99", (await T.survey("pre", "pre_background", { ...fill(block("pre", "pre_background")), D2: 9 })).code === 400
     && (await T.survey("pre", "pre_background", { ...fill(block("pre", "pre_background")), D2: 100 })).code === 400);
   const bg = fill(block("pre", "pre_background"), { values: { D3: "기타(직접 입력)" } });

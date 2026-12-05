@@ -30,6 +30,11 @@ man <- jsonlite::fromJSON(file.path(td, "manifest.json"), simplifyVector = FALSE
 check("export has the real format: schema 2, all files, BOM", man$export_schema == 2 && all(c("sessions.csv", "responses_long.csv", "responses_wide.csv", "answers.csv", "events.csv", "feedback_timing.csv", "feedback_audio.csv", "codebook.csv", "survey_items.json") %in% list.files(td))
       && identical(readBin(file.path(td, "sessions.csv"), "raw", 3), as.raw(c(0xef, 0xbb, 0xbf))))
 
+# ISE is a 5-point scale (codebook range 1-5): the simulator and the pipeline read the range from the codebook, nothing is hard-coded to 1-7
+cbk <- read.csv(file.path(td, "codebook.csv"), stringsAsFactors = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
+ise_v <- suppressWarnings(as.numeric(unlist(wide[paste0("ISE", 1:5)])))
+check("ISE: the codebook says 1-5 and the simulated answers stay inside it (both ends reached)", all(cbk$range[cbk$scale == "ISE"] == "1-5") && all(ise_v >= 1 & ise_v <= 5, na.rm = TRUE) && min(ise_v, na.rm = TRUE) == 1 && max(ise_v, na.rm = TRUE) == 5)
+
 # ---------- main run ----------
 root <- file.path(work, "out"); dir.create(root)
 m <- run("run.R", "--export", zipf, "--config", file.path(adir, "config.yml"), "--out", root)

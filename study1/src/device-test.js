@@ -1,9 +1,11 @@
-// Device test: speaker (a soft chime that repeats until [정지]) then microphone (permission, then read a
-// fixed sentence aloud and see what the recognizer heard; retry without limit). Logged: speaker starts and
+// Device test: speaker (a soft chime that repeats until stopped; a play / stop icon button and a level bar that follows
+// the actual output; going on is possible after the first play, stopping is optional) then microphone (permission, then
+// read a fixed sentence aloud and see what the recognizer heard; retry without limit). Logged: speaker starts and
 // stops with how long the tone played, and for every mic attempt its number and the recognized text.
 // Not tied to the answer re-answer chance.
 
 import { COPY } from "./copy.js";
+import { richText } from "./shared.js";
 import { SpeechRecognitionManager } from "./speech.js";
 
 const STT_FLUSH_TIMEOUT_MS = 5000;
@@ -30,35 +32,57 @@ export function createDeviceTest({ $, client, onDone }) {
   const show = (id, on) => $(id).classList.toggle("hidden", !on);
   let starts = 0, stops = 0, attempts = 0, lastText = "", listening = false, stt = null, flushTimer = null;
   let ctx = null, master = null, tone = null, toneStartedAt = 0; // tone: the repeat timer while the chime plays
+  let analyser = null, levelFrame = 0, level = 0;
 
   const playing = () => tone !== null;
 
   function renderSpeaker() {
-    $("p-spkPlay").textContent = playing() ? COPY.speakerStop : COPY.speakerPlay;
-    $("p-spkPlay").classList.toggle("live", playing());
-    show("p-spkNext", starts > 0);
-    $("p-spkNext").disabled = playing(); // stop first, then go on
+    const btn = $("p-spkPlay");
+    btn.dataset.state = playing() ? "playing" : "stopped";
+    btn.setAttribute("aria-label", playing() ? COPY.speakerStop : COPY.speakerPlay);
+    btn.title = playing() ? COPY.speakerStop : COPY.speakerPlay;
+    $("p-spkNext").disabled = starts === 0; // enabled once the tone has been played at least once
+  }
+
+  // level bar: the RMS of what the chime actually outputs (an AnalyserNode on the master gain)
+  function drawLevel() {
+    if (analyser) {
+      const buf = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const x of buf) sum += x * x;
+      const rms = Math.sqrt(sum / buf.length);
+      level = Math.max(Math.min(1, rms * 9), level * 0.9); // quick rise, gentle fall
+    } else level *= 0.8;
+    $("p-spkLevel").style.width = `${Math.round(level * 100)}%`;
+    if (analyser || level > 0.01) levelFrame = requestAnimationFrame(drawLevel);
+    else { levelFrame = 0; $("p-spkLevel").style.width = "0"; }
   }
 
   function startTone() {
     const AC = window.AudioContext || window.webkitAudioContext;
     ctx = new AC();
     master = ctx.createGain();
-    master.connect(ctx.destination);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    master.connect(analyser);
+    analyser.connect(ctx.destination);
     chime(ctx, master);
     tone = setInterval(() => chime(ctx, master), CHIME_EVERY_MS);
     toneStartedAt = performance.now();
     starts++;
     client.log("speaker_tone_start", null, { data: { count: starts } });
+    if (!levelFrame) levelFrame = requestAnimationFrame(drawLevel);
   }
 
-  // log = false when the screen is left or reset without the participant pressing [정지]
-  function stopTone({ log = true } = {}) {
+  // log = false when the screen is reset without the participant stopping the tone; via = "next" when [다음] stopped it
+  function stopTone({ log = true, via = null } = {}) {
     if (!playing()) return;
     clearInterval(tone);
     tone = null;
+    analyser = null; // the level bar falls back to zero
     const ms = Math.round(performance.now() - toneStartedAt);
-    if (log) { stops++; client.log("speaker_tone_stop", null, { data: { count: stops, duration_ms: ms } }); }
+    if (log) { stops++; client.log("speaker_tone_stop", null, { data: { count: stops, duration_ms: ms, ...(via && { via }) } }); }
     master.gain.setTargetAtTime(0, ctx.currentTime, 0.05); // fade out instead of cutting the chime off
     const closing = ctx;
     setTimeout(() => closing.close().catch(() => {}), 400);
@@ -79,7 +103,10 @@ export function createDeviceTest({ $, client, onDone }) {
     renderSpeaker();
   });
 
-  $("p-spkNext").addEventListener("click", () => { show("p-spkStep", false); show("p-micStep", true); });
+  $("p-spkNext").addEventListener("click", () => {
+    stopTone({ via: "next" }); // still playing: the tone ends here, with its length logged
+    show("p-spkStep", false); show("p-micStep", true);
+  });
 
   $("p-micAllow").addEventListener("click", async () => {
     $("p-micErr").textContent = "";
@@ -89,7 +116,7 @@ export function createDeviceTest({ $, client, onDone }) {
       show("p-micAsk", false); show("p-micTest", true);
       resetAttempt();
     } catch (e) {
-      $("p-micErr").textContent = e.name === "NotFoundError" || e.name === "OverconstrainedError" ? COPY.micUnavailable : COPY.micDenied;
+      $("p-micErr").innerHTML = richText(e.name === "NotFoundError" || e.name === "OverconstrainedError" ? COPY.micUnavailable : COPY.micDenied);
       $("p-micAllow").textContent = COPY.micRetry;
     }
   });
@@ -139,7 +166,7 @@ export function createDeviceTest({ $, client, onDone }) {
     listening = true;
     $("p-micAction").textContent = COPY.micStop;
     $("p-micAction").classList.add("live");
-    $("p-micStatus").textContent = COPY.micListening;
+    $("p-micStatus").innerHTML = richText(COPY.micListening);
   });
 
   $("p-micNext").addEventListener("click", () => {

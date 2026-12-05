@@ -1,4 +1,4 @@
-import { QUESTIONS, QUESTION_SEQUENCE, LAST_QUESTION, CLABEL, RLABEL, ELNAME, escapeHtml } from "./shared.js";
+import { QUESTIONS, QUESTION_SEQUENCE, LAST_QUESTION, CLABEL, RLABEL, ELNAME, escapeHtml, richText } from "./shared.js";
 import { getToken, createSessionClient } from "./session-client.js";
 import { loadSurveyConfig, renderSurveyBlock } from "./survey.js";
 import { applyOrder } from "./survey-shared.js";
@@ -31,15 +31,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const BLOCKED_STATUS = [401, 409, 410]; // the client already switched to the matching screen
 const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
-// Fills every data-copy element from COPY (static page wording lives in src/copy.js).
+// Fills every data-copy element from COPY (static page wording lives in src/copy.js). **bold** in the wording becomes <strong>.
+const listItems = (texts) => texts.map((t) => Object.assign(document.createElement("li"), { innerHTML: richText(t) })); // one <li> per string
 function applyCopy(root) {
   for (const el of root.querySelectorAll("[data-copy]")) {
     const v = COPY[el.dataset.copy];
-    if (typeof v === "string") { el.textContent = v; el.classList.toggle("hidden", v === ""); } // an empty wording leaves no empty line
+    if (typeof v === "string") { el.innerHTML = richText(v); el.classList.toggle("hidden", v === ""); } // an empty wording leaves no empty line
   }
-  for (const el of root.querySelectorAll("[data-copy-list]")) { // one <li> per string
-    el.replaceChildren(...COPY[el.dataset.copyList].map((t) => Object.assign(document.createElement("li"), { textContent: t })));
-  }
+  for (const el of root.querySelectorAll("[data-copy-list]")) el.replaceChildren(...listItems(COPY[el.dataset.copyList]));
 }
 
 export function initParticipantView(root) {
@@ -290,6 +289,7 @@ export function initParticipantView(root) {
     const block = applyOrder(blocks[i], session.survey_order?.[surveyPhase]?.[blocks[i].block]);
     show("p-survey");
     $("p-surveyProgress").textContent = COPY.surveyOf(surveyPhase, i + 1, blocks.length);
+    $("p-surveyBar").style.width = `${((i + 1) / blocks.length) * 100}%`;
     $("p-surveyTitle").textContent = block.title || "";
     $("p-surveyTitle").classList.toggle("hidden", !block.title);
     $("p-surveyInstr").textContent = block.instruction || "";
@@ -362,6 +362,7 @@ export function initParticipantView(root) {
     turn = qid;
     stage = "question_guide";
     guideReanswer = reanswer;
+    $("p-qguideList").replaceChildren(...listItems(COPY.qguideItems(session.timing.think_ms, session.timing.answer_max_ms))); // the times come from the config
     show("p-qguide");
     updateDevPanel();
     client.log("question_guide_shown");
@@ -386,6 +387,7 @@ export function initParticipantView(root) {
     stage = qid;
     show("p-question");
     $("p-questionText").textContent = QUESTIONS[qid];
+    $("p-answerLimit").textContent = COPY.answerLimit(session.timing.answer_max_ms);
     qMessage.textContent = reanswer ? COPY.answerReanswer : message;
     qError.textContent = "";
     submitRetry.classList.add("hidden");
@@ -449,7 +451,7 @@ export function initParticipantView(root) {
     $("p-think").classList.add("hidden");
     $("p-answering").classList.remove("hidden");
     $("p-doneBtn").disabled = false;
-    $("p-statusText").textContent = COPY.answeringStatus;
+    $("p-statusText").innerHTML = richText(COPY.answeringStatus);
     const t0 = performance.now();
     const max = session.timing.answer_max_ms;
     answerTimer = setInterval(() => {
@@ -559,7 +561,7 @@ export function initParticipantView(root) {
       }
       if (f.state === "error" || f.state === "none") {
         $("p-loading").querySelector(".spinner").classList.add("hidden");
-        $("p-loadErr").textContent = COPY.feedbackError;
+        $("p-loadErr").innerHTML = richText(COPY.feedbackError);
         $("p-loadRetry").classList.remove("hidden");
         return;
       }

@@ -10,6 +10,13 @@ export const PAYMENT_FORM_URL =
   "https://docs.google.com/forms/d/e/1FAIpQLSctcCGdfGRbwjpHhO0kD006nMBaia8M9pEwwUUAe1RvtuXoVg/viewform?usp=pp_url&entry.57221388=";
 export const paymentFormLink = (participantId) => PAYMENT_FORM_URL + encodeURIComponent(participantId);
 
+// 30000 -> "30초", 90000 -> "1분 30초", 120000 -> "2분"
+export function formatDuration(ms) {
+  const total = Math.round(ms / 1000), m = Math.floor(total / 60), s = total % 60;
+  return m === 0 ? `${s}초` : s === 0 ? `${m}분` : `${m}분 ${s}초`;
+}
+
+// **bold** marks a button or other word to stress; the page renders it as <strong> (no square brackets in the wording)
 export const COPY = {
   // ---------- loading / ended / blocked ----------
   loading: "불러오는 중…",
@@ -38,7 +45,7 @@ export const COPY = {
   consentDecline: "동의하지 않습니다",
   consentDeclineConfirm: "동의하지 않으면 실험이 종료되며, 이 링크로는 다시 참여할 수 없습니다. 입력하신 자료는 저장되지 않습니다. 동의하지 않고 종료할까요?",
   declineTooLate: "이미 동의가 기록되어 이 방법으로는 종료할 수 없습니다.",
-  consentDownloadNote: "[동의합니다]를 누르면 동의 일시가 기록됨과 동시에 동의서 파일(PDF)이 내려받아집니다. 이후에는 화면 오른쪽 위의 [동의서] 버튼으로 언제든지 다시 내려받을 수 있습니다. 내려받은 동의서에는 선택하신 항목과 동의 일시가 함께 기록됩니다.",
+  consentDownloadNote: "**동의합니다**를 누르면 동의 일시가 기록됨과 동시에 동의서 파일(PDF)이 내려받아집니다. 이후에는 화면 오른쪽 위의 **동의서** 버튼으로 언제든지 다시 내려받을 수 있습니다. 내려받은 동의서에는 선택하신 항목과 동의 일시가 함께 기록됩니다.",
   consentFloatBtn: "⬇ 동의서",
   consentFileName: (participantId) => `연구참여동의서_${participantId}.pdf`,
   consentPdfFail: (msg) => `동의서를 내려받지 못했습니다 (${msg}). 잠시 후 다시 눌러 주세요.`,
@@ -52,7 +59,7 @@ export const COPY = {
   // ---------- device test ----------
   deviceTitle: "장치 테스트",
   speakerTitle: "1. 스피커",
-  speakerGuide: "아래 버튼을 눌러 소리를 재생해 주세요. 소리가 나는 동안 편하게 들리는 크기로 볼륨을 조절한 뒤, [정지]를 누르고 다음으로 넘어가 주세요.",
+  speakerGuide: "재생 버튼을 눌러 소리를 들어 보세요. 소리가 나는 동안 편하게 들리는 크기로 볼륨을 조절한 뒤 **다음**을 눌러 주세요.",
   speakerPlay: "재생",
   speakerStop: "정지",
   speakerNext: "다음",
@@ -61,12 +68,12 @@ export const COPY = {
   micSentence: "오늘은 하늘이 맑고 바람이 시원하게 붑니다.",
   micNote: "실제 면접 답변에서는 인식 결과가 화면에 표시되지 않습니다.",
   micAllow: "마이크 사용 허용",
-  micDenied: "마이크 사용이 차단되어 있습니다. 주소창 왼쪽의 자물쇠(또는 설정) 아이콘을 눌러 [마이크]를 [허용]으로 바꾼 뒤 아래 버튼을 눌러 주세요.",
+  micDenied: "마이크 사용이 차단되어 있습니다. 주소창 왼쪽의 자물쇠(또는 설정) 아이콘을 눌러 **마이크**를 **허용**으로 바꾼 뒤 아래 버튼을 눌러 주세요.",
   micUnavailable: "마이크를 찾을 수 없습니다. 마이크 연결을 확인한 뒤 다시 시도해 주세요.",
   micStart: "읽기 시작",
   micStop: "읽기 완료",
   micRetry: "다시 시도",
-  micListening: "듣고 있습니다… 문장을 읽은 뒤 [읽기 완료]를 눌러 주세요.",
+  micListening: "듣고 있습니다… 문장을 읽은 뒤 **읽기 완료**를 눌러 주세요.",
   micResult: "인식 결과",
   micEmpty: "인식된 내용이 없습니다. 마이크 상태를 확인한 뒤 다시 시도해 주세요.",
   micNext: "다음",
@@ -86,9 +93,9 @@ export const COPY = {
   // ---------- notice ----------
   noticeTitle: "진행 전 안내",
   noticeItems: [
-    "실험이 끝날 때까지 이 창에서만 진행해 주세요. 다른 창이나 탭으로 이동하지 말아 주세요.",
+    "실험이 끝날 때까지 이 창에서만 진행해 주세요. 진행 중 화면 이탈 여부가 기록됩니다.",
     "다른 AI 도구, 검색, 휴대전화 등을 사용하지 말아 주세요.",
-    "조용한 곳에서 중간에 멈추지 않고 진행해 주세요.",
+    "원활한 음성 인식을 위해 조용한 곳에서 진행해 주세요.",
   ],
   noticeConfirm: "확인했습니다",
 
@@ -98,17 +105,17 @@ export const COPY = {
   scenarioBody: [
     "당신은 꼭 가고 싶었던 회사의 서류 전형에 합격해, 일주일 뒤 면접을 앞두고 있습니다.",
     "면접을 준비하기 위해 AI 코치와 면접 연습을 해보기로 했습니다.",
-    "면접 질문에 답변하면 AI 코치가 답변에 대한 피드백을 줍니다.",
+    "주어지는 면접 질문에 답변하면, AI 코치가 그 답변에 대해 피드백을 제공합니다.",
   ].join("\n"),
   scenarioStart: "다음",
 
   // ---------- question guide ----------
   qguideTitle: "면접 연습 안내",
-  qguideItems: [
-    "질문에는 본인의 실제 경험을 바탕으로 답변해 주세요. 학교, 일, 동아리, 개인 활동 등 어떤 경험이든 답변할 수 있습니다.",
-    "다음 화면에 면접 질문이 나오면, 생각할 시간 30초가 주어집니다.",
-    "준비가 되면 먼저 답변을 시작할 수 있고, 30초가 지나면 답변이 자동으로 시작됩니다.",
-    "답변은 최대 1분30초이며, 한 번만 할 수 있습니다. 답변을 마치면 [답변 완료]를 눌러 주세요.",
+  // thinkMs / answerMs: THINK_TIME_MS / ANSWER_MAX_MS (config.js), as the session payload carries them
+  qguideItems: (thinkMs, answerMs) => [
+    "질문에는 본인의 실제 경험을 바탕으로 답변해 주세요. 학교, 일, 동아리, 개인 활동 등 어떤 경험이든 괜찮습니다.",
+    `다음 화면에 질문이 나오면 ${formatDuration(thinkMs)} 동안 답변을 준비할 수 있습니다. 준비가 되면 **답변 시작**을 눌러 바로 시작할 수 있고, 시간이 지나면 답변이 자동으로 시작됩니다.`,
+    `답변은 최대 ${formatDuration(answerMs)}이며, 한 번만 할 수 있습니다. 그 전에 답변을 마치면 **답변 완료**를 눌러 주세요.`,
   ],
   qguideStart: "시작하기",
 
@@ -118,9 +125,9 @@ export const COPY = {
   thinkLabel: "남은 생각 시간",
   answerStart: "답변 시작",
   answerStarting: "마이크를 준비하는 중…",
-  answeringStatus: "듣고 있습니다… 답변이 끝나면 [답변 완료]를 눌러주세요.",
+  answeringStatus: "듣고 있습니다… 답변이 끝나면 **답변 완료**를 눌러 주세요.",
   answerElapsed: "경과 시간",
-  answerLimit: "최대 1분30초",
+  answerLimit: (answerMs) => `최대 ${formatDuration(answerMs)}`,
   answerDone: "답변 완료",
   answerFinishing: "답변을 정리하는 중…",
   micFail: "마이크를 시작하지 못했습니다. 마이크 권한과 연결을 확인한 뒤 다시 시도해 주세요.",
@@ -132,13 +139,13 @@ export const COPY = {
   // ---------- feedback ----------
   loadingFeedback: "AI 코치가 피드백을 준비하고 있습니다.",
   feedbackTitle: "AI 코치 피드백",
-  feedbackError: "문제가 발생했습니다. [다시 시도]를 눌러주세요. 계속되면 연구자에게 알려주세요.",
+  feedbackError: "문제가 발생했습니다. **다시 시도**를 눌러 주세요. 계속되면 연구자에게 알려주세요.",
   toSurvey: "설문으로 넘어가기",
   // voice condition: the text is never shown; only this neutral line and a play indicator
   voiceTitle: "AI 코치 피드백",
   voiceListen: "피드백 듣기",
   voiceReplay: "다시 듣기",
-  voiceLoadError: "음성을 불러오지 못했습니다. [다시 시도]를 눌러주세요. 계속되면 연구자에게 알려주세요.",
+  voiceLoadError: "음성을 불러오지 못했습니다. **다시 시도**를 눌러 주세요. 계속되면 연구자에게 알려주세요.",
 
   // ---------- debrief / end ----------
   debriefTitle: "연구 안내",

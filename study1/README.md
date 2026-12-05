@@ -24,7 +24,7 @@ researcher's spreadsheet.
 `prompts.js` is auto-generated from `experiment/prompts/*.md`. Regenerate if prompts change.
 
 ## Wording and timing
-- All participant-facing text is in `src/copy.js` (static page text is bound with `data-copy`, lists with `data-copy-list`).
+- All participant-facing text is in `src/copy.js` (static page text is bound with `data-copy`, lists with `data-copy-list`). `**bold**` in a wording is rendered bold; buttons are named in bold, never in square brackets. The answer instructions take the thinking time and the answer limit from the config (`THINK_TIME_MS`, `ANSWER_MAX_MS`).
   The question text the LLM receives is `QUESTIONS` (src/questions.js); the hint shown under it (`COPY.questionHints`)
   is screen-only and test-flow checks that it never reaches an LLM request. Survey items:
   `survey_items.json`. Consent text: `src/consent.js` (approval no. is a dummy until issued); each participant gets their own copy (`GET /api/session/consent_pdf`, choices + consent time) when they agree and from the [동의서] button; a blank `consent.pdf` for the IRB file is built with `node scripts/build-consent-pdf.js`.
@@ -110,7 +110,7 @@ the qualitative-coding and STAR-agreement spreadsheet tools and their validation
     npm run test:flow     # end-to-end participant API test (several LLM calls)
     npm run test:admin    # /admin API: login limit, issue + CSV, cell numbers, resume, condition, slots
     npm run test:survey   # survey definition, ordering, validation, OE1, valid judgement (no LLM)
-    npm run test:ui [-- --full] [--audio] [--admin-only]   # headless Chrome: flow + every survey block + voice playback + /admin
+    npm run test:ui [-- --full] [--audio] [--admin-only] [--shots <dir>]   # headless Chrome: flow + every survey block + voice playback + /admin; --shots saves a screenshot of every participant screen at 1440 and 1280 px (scenario and instructions also 1024)
     npm run voice-eval [-- --models a,b] [--main <model>]            # 4.5 timing + 4.6 listening samples (calls the real TTS)
     npm run test:assign-http -- --url https://<preview> [--audio] [--voice]
     npm run test:unit                                 # offline: zip, export column pinning, personal-field check, external API gate

@@ -3,7 +3,7 @@
 // what to do with the `missing` list (highlight + block submission).
 // Item types: likert / semantic (a scale with labels under chosen numbers), single, multi, number, text.
 
-import { escapeHtml } from "./shared.js";
+import { escapeHtml, richText } from "./shared.js";
 import { otherItemId, otherLabelOf, optionsOf, rangeOf, anchorsOf, conditionalText } from "./survey-shared.js";
 import { COPY } from "./copy.js";
 
@@ -13,23 +13,20 @@ export async function loadSurveyConfig() {
   return r.json();
 }
 
-// **bold** -> <strong>; everything else is escaped
-export const richText = (s) => escapeHtml(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+export { richText };
 
-// A row of numbered choices with the anchor labels under their numbers (e.g. 1 / 4 / 7 on a 1-7 scale).
+// One row like a Google Forms linear scale: [left label]  1 2 3 4 5 (numbers above the circles)  [right label].
+// The labels sit at the two ends of the same row (anchors are given for the lowest and the highest value only).
 function scaleHtml(id, item, block) {
   const [min, max] = rangeOf(item, block);
   const n = max - min + 1;
-  const pills = Array.from({ length: n }, (_, k) => {
+  const anchors = anchorsOf(item, block);
+  const points = Array.from({ length: n }, (_, k) => {
     const v = min + k;
-    return `<label><input type="radio" name="${id}" value="${v}"><span class="pill">${v}</span></label>`;
+    return `<label class="pt"><span class="pill">${v}</span><input type="radio" name="${id}" value="${v}"><span class="mark"></span></label>`;
   }).join("");
-  const labels = Object.entries(anchorsOf(item, block)).map(([value, text]) => {
-    const col = Number(value) - min + 1;
-    const align = col === 1 ? "start" : col === n ? "end" : "center";
-    return `<span class="anchor" style="grid-column:${col};justify-self:${align}">${richText(text)}</span>`;
-  }).join("");
-  return `<div class="scale" style="--n:${n}"><div class="pills">${pills}</div><div class="anchors">${labels}</div></div>`;
+  const label = (side, v) => `<span class="anchor ${side}" data-value="${v}">${anchors[v] ? richText(anchors[v]) : ""}</span>`;
+  return `<div class="scale" style="--n:${n}">${label("left", min)}<div class="points">${points}</div>${label("right", max)}</div>`;
 }
 
 function itemHtml(block, item, ctx) {

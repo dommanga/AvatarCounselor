@@ -21,6 +21,9 @@ export function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// **bold** -> <strong>; everything else is escaped
+export const richText = (s) => escapeHtml(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+
 const SOFT_LIMIT_MS = 60_000; // informational only — no enforced cutoff
 
 // stopwatch: counts up from 00:00 while recording, informational only (no enforced limit).

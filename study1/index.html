@@ -6,18 +6,27 @@
   <title>면접 연습</title>
   <style>
     :root {
-      --bg: #f7f8fa; --surface: #ffffff; --border: #e5e7eb;
-      --text: #111827; --muted: #4b5563;
-      --accent: #0f766e; --accent-weak: #ccfbf1; --live: #dc2626; --submit: #2563eb; --radius: 10px;
+      --bg: #ffffff; --surface: #ffffff; --border: #d9dde5; --line: #9aa3b2;
+      --text: #1f2937; --muted: #5b6472;
+      --accent: #1F2A44; --accent-hover: #141c30; --accent-weak: #e9ecf3; --live: #b42318; --radius: 6px;
       --dev-bg: #fef3c7; --dev-border: #f59e0b; --dev-text: #78350f;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 16px; color: var(--text); background: var(--bg); line-height: 1.6; }
-    .wrap { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
-    h2 { font-size: 22px; }
+    /* Korean text breaks at spaces, never inside a word; text-wrap: pretty (where supported) avoids a last line of one word */
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 16px; color: var(--text); background: var(--bg); line-height: 1.65;
+           word-break: keep-all; overflow-wrap: break-word; text-wrap: pretty; }
+    /* content widths: instruction screens 720px, survey screens 840px (the wrap adds 20px padding on each side) */
+    .wrap { max-width: 880px; margin: 0 auto; padding: 24px 20px 64px; }
+    h2 { font-size: 22px; line-height: 1.4; }
     .muted { color: var(--muted); }
     .err { color: var(--live); font-size: 15px; }
     .hidden { display: none !important; }
+    input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
+
+    /* screens change with a short fade, nothing else moves */
+    .screen { animation: fadein .15s ease-out; }
+    @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .screen { animation: none; } }
 
     /* toggle bar */
     .togglebar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
@@ -26,20 +35,23 @@
     .devswitch { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
 
     /* dev mode banner: loud, unmissable indicator that this isn't the participant-facing state */
-    .devbanner { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; font-size: 13px; padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--dev-border); border-radius: 8px; background: var(--dev-bg); color: var(--dev-text); }
+    .devbanner { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; font-size: 13px; padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--dev-border); border-radius: 6px; background: var(--dev-bg); color: var(--dev-text); }
     .devbanner strong { font-weight: 700; letter-spacing: .03em; }
 
     /* landing / screens */
-    .landing { max-width: 520px; }
-    .landing h2 { margin: 0 0 8px; }
+    .landing { max-width: 720px; margin: 0 auto; }
+    #p-question, #p-feedback { max-width: 720px; margin-left: auto; margin-right: auto; }
+    .landing h2 { margin: 0 0 12px; }
     .landing p { margin: 0 0 16px; }
     .landing label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
-    .landing input { font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; width: 240px; margin-bottom: 16px; display: block; }
+    .landing input { font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; width: 240px; margin-bottom: 16px; display: block; }
     .landing ul { margin: 0 0 16px; padding-left: 22px; }
     .landing ul li { margin-bottom: 8px; }
-    /* progress/step indicator: the one content element allowed visual emphasis, per spec */
-    .progress { font-size: 17px; font-weight: 700; color: var(--accent); letter-spacing: .01em; margin-bottom: 16px; }
-    .landing.consent { max-width: 720px; }
+    /* survey progress: one thin bar with its label above */
+    .progress { margin-bottom: 20px; }
+    .progresslabel { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+    .progressbar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+    .progressfill { height: 100%; width: 0; background: var(--accent); }
     .cdoc { margin: 16px 0; font-size: 15px; line-height: 1.7; }
     .cdoc h3 { font-size: 16px; margin: 22px 0 6px; }
     .cdoc p { margin: 0 0 10px; }
@@ -47,81 +59,64 @@
     .cdoc ol li { margin-bottom: 6px; }
     .cdoc .cbasic { border-collapse: collapse; width: 100%; margin-bottom: 14px; font-size: 14px; }
     .cdoc .cbasic th, .cdoc .cbasic td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; line-height: 1.5; }
-    .cdoc .cbasic th { width: 96px; background: #fbfbfd; font-weight: 700; }
-    .cdoc .cchoice { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
+    .cdoc .cbasic th { width: 96px; background: #f6f7f9; font-weight: 700; }
+    .cdoc .cchoice { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; }
     .cdoc .cchoice.missing { border-color: var(--live); }
     .consentbtns { display: flex; gap: 12px; flex-wrap: wrap; }
-    .consentnote { font-size: 14px; background: #f3f8f7; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
-    .consentfloat { position: fixed; top: 12px; right: 16px; z-index: 50; padding: 8px 14px; font-size: 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.12); cursor: pointer; }
-    .consentfloat:hover { background: #f3f8f7; }
+    .consentnote { font-size: 14px; background: #f6f7f9; border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
+    .consentfloat { position: fixed; top: 12px; right: 16px; z-index: 50; padding: 8px 14px; min-height: 0; font-size: 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); cursor: pointer; }
+    .consentfloat:hover { background: #f6f7f9; }
     .consentfloat:disabled { opacity: .6; cursor: default; }
     .cver { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-    .pbox { border: 1px dashed var(--border); border-radius: 8px; background: #fbfbfd; color: var(--muted); font-size: 14px; padding: 14px; margin: 16px 0; }
+    .pbox { border: 1px dashed var(--border); border-radius: 6px; background: #f6f7f9; color: var(--muted); font-size: 14px; padding: 14px; margin: 16px 0; }
 
     /* question / dev selectors */
     .qpick, .devrow { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
     .devrow { margin-top: -6px; }
     .qpick label, .devrow label { font-size: 12px; color: var(--muted); }
-    .qpick select, .devrow select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); max-width: 100%; }
+    .qpick select, .devrow select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); max-width: 100%; }
 
     /* chat bubbles */
     .bubble { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 18px; }
     /* message-box title ("AI 코치" / "내 답변" / etc): a structural label, styled identically everywhere it
        appears — larger and bolder for clarity, but not colored/tinted, so it carries no per-condition bias */
     .bubble .who { font-size: 14px; font-weight: 700; color: var(--text); letter-spacing: .01em; margin-bottom: 6px; }
-    .bubble .text { font-size: 17px; line-height: 1.6; white-space: pre-wrap; }
+    .bubble .text { font-size: 17px; line-height: 1.65; white-space: pre-wrap; }
 
     /* answer input panel */
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 18px; }
     .status { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted); min-height: 24px; margin-bottom: 12px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--live); }
-    .status.live .dot { animation: pulse 1.2s ease-in-out infinite; }
-    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
-    @media (prefers-reduced-motion: reduce) { .status.live .dot { animation: none; } }
-    .transcript { min-height: 80px; border: 1px dashed var(--border); border-radius: 8px; padding: 14px; font-size: 17px; line-height: 1.6; white-space: pre-wrap; margin-bottom: 14px; background: #fcfcfd; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .transcript { min-height: 80px; border: 1px dashed var(--border); border-radius: 6px; padding: 14px; font-size: 17px; line-height: 1.6; white-space: pre-wrap; margin-bottom: 14px; background: #fbfbfc; }
     .transcript .interim { color: var(--muted); }
     .transcript .placeholder { color: var(--muted); }
     .controls { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
     .rectime { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-    /* timer crosses the informational 1-minute mark: underscore + color change draw the eye to the
-       clock itself, not to any answer content, so this stays bias-neutral */
-    .rectime.warn { color: var(--live); text-decoration: underline; text-underline-offset: 3px; }
-    .rectime-hint { font-size: 14px; font-weight: 600; color: var(--live); }
-    button { font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; padding: 13px 22px; min-height: 48px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
-    button:hover { border-color: #cfd4dc; }
+    /* timer crosses the informational 1-minute mark: underscore draws the eye to the clock itself,
+       not to any answer content, so this stays bias-neutral */
+    .rectime.warn { text-decoration: underline; text-underline-offset: 3px; }
+    .rectime-hint { font-size: 14px; font-weight: 600; color: var(--text); }
+    button { font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; padding: 12px 22px; min-height: 48px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+    button:hover { border-color: var(--line); }
     button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     button:disabled { opacity: .45; cursor: not-allowed; }
-    /* the one active/expected-next action button in the flow: filled + a soft breathing glow so it
-       reads unmistakably as "press this" without touching question/feedback content styling */
-    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; animation: primaryGlow 2.2s ease-in-out infinite; }
-    button.primary:hover { background: #0b5d56; }
-    button.primary:disabled { animation: none; }
-    button.rec.live { background: var(--live); border-color: var(--live); color: #fff; animation: liveGlow 1.2s ease-in-out infinite; }
-    /* submit gets its own color (blue) rather than reusing --accent, so it never reads as "the same
-       button as before" even though it renders in the same slot recBtn just vacated */
-    button.submit { background: var(--submit); border-color: var(--submit); color: #fff; animation: submitGlow 2.2s ease-in-out infinite; }
-    button.submit:hover { background: #1d4ed8; }
-    button.submit:disabled { animation: none; }
-    @keyframes primaryGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(15,118,110,.35); } 50% { box-shadow: 0 0 0 7px rgba(15,118,110,0); } }
-    @keyframes liveGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,.35); } 50% { box-shadow: 0 0 0 7px rgba(220,38,38,0); } }
-    @keyframes submitGlow { 0%,100% { box-shadow: 0 0 0 0 rgba(37,99,235,.35); } 50% { box-shadow: 0 0 0 7px rgba(37,99,235,0); } }
-    @media (prefers-reduced-motion: reduce) { button.primary, button.rec.live, button.submit { animation: none; } }
+    /* the active/expected-next action button: filled navy, no animation */
+    button.primary, button.submit, button.rec.live { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover, button.submit:hover, button.rec.live:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
     /* inline non-interactive "chips" that mirror real buttons, used in copy */
-    .btn-chip { display: inline-flex; align-items: center; vertical-align: middle; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+    .btn-chip { display: inline-flex; align-items: center; vertical-align: middle; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
     .btn-chip.neutral { background: var(--surface); border-color: var(--border); color: var(--text); }
-    .btn-chip.live { background: var(--live); border-color: var(--live); color: #fff; }
-    .btn-chip.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn-chip.submit { background: var(--submit); border-color: var(--submit); color: #fff; }
+    .btn-chip.live, .btn-chip.primary, .btn-chip.submit { background: var(--accent); border-color: var(--accent); color: #fff; }
 
     /* dev result */
     .result { margin-top: 20px; }
-    .scores { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-bottom: 16px; }
+    .scores { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); margin-bottom: 16px; }
     .score { display: flex; align-items: center; gap: 8px; font-size: 15px; }
     .score .sname { color: var(--muted); }
     .score .sval { font-variant-numeric: tabular-nums; }
     .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
-    .badge.strong { background: var(--accent-weak); color: #0f5d56; }
+    .badge.strong { background: var(--accent-weak); color: var(--accent); }
     .badge.weak { background: #fee2e2; color: #b91c1c; }
     .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
     @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } }
@@ -131,38 +126,48 @@
     .clabel { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 10px; }
     .card .cbody { font-size: 16px; line-height: 1.6; white-space: pre-wrap; }
 
-    /* evaluation panel (A2) */
-    .evalpanel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 20px; margin: 20px 0; }
-    .evalitem { margin-bottom: 20px; }
+    /* survey panel: block instruction (18px) > item (16px) > scale numbers and labels (14px) */
+    .evalpanel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 24px; margin: 20px 0; }
+    .evalitem { margin-bottom: 28px; }
     .evalitem:last-child { margin-bottom: 0; }
-    .qlabel { font-size: 16px; line-height: 1.5; margin-bottom: 12px; }
-    /* scale: numbered choices in a row, anchor labels under their numbers */
-    .scale { max-width: 640px; }
-    .pills, .anchors { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; }
-    .pills label { cursor: pointer; display: block; }
-    .pills input { position: absolute; opacity: 0; width: 0; height: 0; }
-    .pills .pill { display: flex; align-items: center; justify-content: center; height: 48px; border: 1px solid var(--border); border-radius: 10px; font-size: 17px; font-weight: 600; background: var(--surface); transition: transform .1s ease; }
-    .pills label:hover .pill { border-color: #cfd4dc; }
-    /* selected value: fill + ring + slight scale, so the chosen rating is unambiguous at a glance */
-    .pills input:checked + .pill { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 0 0 3px var(--accent-weak); transform: scale(1.06); }
-    .pills input:focus-visible + .pill { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .anchors { margin-top: 6px; }
-    .anchor { font-size: 14px; color: var(--muted); white-space: nowrap; }
-    .blockstem { font-size: 17px; font-weight: 600; margin: 4px 0 18px; }
-    .groupstem { font-size: 17px; font-weight: 600; margin: 22px 0 14px; }
-    .groupstem:first-child { margin-top: 4px; }
-    .hint { font-size: 14px; color: var(--muted); margin: -6px 0 10px; }
-    .oetext { width: 100%; font: inherit; font-size: 16px; line-height: 1.5; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; resize: vertical; }
-    .qlabel strong { font-weight: 800; }
+    .qlabel { font-size: 16px; line-height: 1.55; margin-bottom: 14px; }
+    .qlabel strong { font-weight: 700; }
+    .blockstem, .groupstem { font-size: 18px; font-weight: 600; line-height: 1.5; }
+    .blockstem { margin: 0 0 22px; }
+    .groupstem { margin: 28px 0 16px; }
+    .groupstem:first-child { margin-top: 0; }
+    .hint { font-size: 14px; color: var(--muted); margin: -8px 0 12px; }
+    .oetext { width: 100%; font: inherit; font-size: 16px; line-height: 1.55; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
+
+    /* linear scale, one row: [left label]  ○ ○ ○ ○ ○ (numbers above)  [right label]. Selected = filled navy circle. */
+    .scale { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; column-gap: 20px; }
+    .points { display: flex; }
+    .pt { position: relative; width: 44px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; cursor: pointer; }
+    .pt .pill { font-size: 14px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pt input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .pt .mark { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); }
+    .pt:hover .mark { border-color: var(--accent); }
+    .pt input:checked + .mark { background: var(--accent); border-color: var(--accent); }
+    .pt input:focus-visible + .mark { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .anchor { display: flex; align-items: center; min-height: 26px; padding-bottom: 4px; font-size: 14px; line-height: 1.35; color: var(--muted); }
+    .anchor.left { justify-content: flex-end; text-align: right; }
+    .anchor.right { justify-content: flex-start; text-align: left; }
+    @media (max-width: 760px) {
+      .scale { grid-template-columns: 1fr 1fr; grid-template-areas: "pts pts" "l r"; row-gap: 6px; }
+      .points { grid-area: pts; justify-content: center; }
+      .anchor.left { grid-area: l; justify-content: flex-start; text-align: left; }
+      .anchor.right { grid-area: r; justify-content: flex-end; text-align: right; }
+      .pt { width: 32px; }
+    }
 
     /* dev nav: persistent stage-jumping bar, shown above every screen in dev mode */
-    .devnav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 16px; border: 1px dashed var(--dev-border); border-radius: 8px; background: #fffbeb; }
+    .devnav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 16px; border: 1px dashed var(--dev-border); border-radius: 6px; background: #fffbeb; }
     .devnav .devnavlabel { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-    .devnav button { font-size: 12px; font-weight: 500; padding: 5px 10px; min-height: auto; animation: none; }
+    .devnav button { font-size: 12px; font-weight: 500; padding: 5px 10px; min-height: auto; }
     .devnav .devnavstage { font-size: 12px; font-weight: 600; color: var(--dev-text); }
 
     /* dev-only info panel: PHASE 1 scores + feedback style, shown above the coach's feedback */
-    .devinfo { border: 1px dashed var(--dev-border); border-radius: 8px; background: #fffbeb; padding: 12px 14px; margin-bottom: 16px; }
+    .devinfo { border: 1px dashed var(--dev-border); border-radius: 6px; background: #fffbeb; padding: 12px 14px; margin-bottom: 16px; }
     .devinfo .devinfolabel { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--dev-text); margin-bottom: 8px; }
     .devinfo .scores { border: none; background: transparent; padding: 0; margin-bottom: 8px; }
     .devinfo .devinfostyle { font-size: 12px; font-weight: 600; color: var(--dev-text); }
@@ -171,8 +176,8 @@
     .compintro { font-size: 16px; line-height: 1.6; color: var(--muted); margin-bottom: 16px; }
 
     /* survey */
-    .surveytitle { margin: 0 0 6px; }
-    .instruction { margin: 0 0 4px; color: var(--muted); }
+    .surveytitle { margin: 0 0 8px; }
+    .instruction { margin: 0 0 6px; font-size: 18px; font-weight: 500; line-height: 1.5; color: var(--text); }
     .evalitem { border-left: 3px solid transparent; padding-left: 10px; margin-left: -13px; }
     .evalitem.missing { border-left-color: var(--live); }
     .evalitem.missing .qlabel::after { content: " (응답 필요)"; color: var(--live); font-size: 14px; }
@@ -182,37 +187,52 @@
     /* inside .landing, `.landing label` / `.landing input` (block, 240px, margin) would pull the box and its sentence onto separate lines */
     .landing .choice { display: flex; color: inherit; font-size: 16px; margin-bottom: 0; }
     .landing .choice input { display: inline-block; margin: 3px 0 0; padding: 0; border: 0; width: 18px; }
-    .numinput, .othertext { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+    .numinput, .othertext { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
     .numinput { width: 120px; }
     .othertext { width: 100%; max-width: 420px; margin-left: 28px; }
     .surveyerr { min-height: 22px; margin-bottom: 10px; }
-    .devbtn { font-size: 12px; font-weight: 500; padding: 5px 10px; min-height: auto; animation: none; border-style: dashed; border-color: var(--dev-border); background: #fffbeb; }
+    .devbtn { font-size: 12px; font-weight: 500; padding: 5px 10px; min-height: auto; border-style: dashed; border-color: var(--dev-border); background: #fffbeb; }
 
     .guide { margin: 0 0 16px; padding-left: 22px; font-size: 15px; }
     .guide li { margin-bottom: 6px; }
     .guide.big { font-size: 17px; margin-bottom: 24px; }
     .guide.big li { margin-bottom: 10px; }
+    .guide strong { font-weight: 700; }
     .center-row { justify-content: center; margin-bottom: 14px; }
-    .wave { display: flex; justify-content: center; align-items: center; gap: 6px; height: 56px; margin: 22px 0; }
-    .wave span { width: 8px; height: 14px; border-radius: 4px; background: var(--accent); animation: wave 1.1s ease-in-out infinite; }
-    .wave span:nth-child(2) { animation-delay: .15s; } .wave span:nth-child(3) { animation-delay: .3s; }
-    .wave span:nth-child(4) { animation-delay: .45s; } .wave span:nth-child(5) { animation-delay: .6s; }
-    @keyframes wave { 0%, 100% { height: 14px; } 50% { height: 46px; } }
-    @media (prefers-reduced-motion: reduce) { .wave span { animation: none; height: 28px; } }
 
     /* participant flow additions */
-    .landing.wide { max-width: 640px; }
+    .landing.wide { max-width: 720px; }
     .landing.center { text-align: center; }
     .pre { white-space: pre-line; }
     .sentence { font-size: 20px; font-weight: 600; }
     .countdown { font-size: 17px; }
-    .meter { height: 10px; background: var(--border); border-radius: 999px; overflow: hidden; margin: 12px 0; }
+    .meter { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin: 12px 0; }
     .meterfill { height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
-    .spinner { width: 36px; height: 36px; margin: 24px auto 16px; border: 4px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+    .spinner { width: 32px; height: 32px; margin: 24px auto 16px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } .meterfill { transition: none; } }
-    a.btn { display: inline-flex; align-items: center; font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; padding: 13px 22px; min-height: 48px; border-radius: 10px; border: 1px solid var(--border); }
+    a.btn { display: inline-flex; align-items: center; font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; padding: 12px 22px; min-height: 48px; border-radius: 6px; border: 1px solid var(--border); }
     a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* speaker test: play / stop icon button + a level bar that follows the real output */
+    .spkrow { display: flex; align-items: center; gap: 16px; margin: 4px 0 18px; }
+    .iconbtn { width: 52px; height: 52px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+    .iconbtn svg { width: 22px; height: 22px; fill: currentColor; }
+    .iconbtn .i-stop { display: none; }
+    .iconbtn[data-state=playing] .i-play { display: none; }
+    .iconbtn[data-state=playing] .i-stop { display: block; }
+    .levelbar { flex: 1; max-width: 320px; height: 10px; background: var(--border); border-radius: 3px; overflow: hidden; }
+    .levelfill { height: 100%; width: 0; background: var(--accent); }
+
+    /* voice feedback: the stage and the button row have fixed heights, so nothing moves when playback starts or ends */
+    .voicestage { height: 208px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; margin: 8px 0 16px; }
+    .voiceicon { width: 44px; height: 44px; margin: 12px 0 18px; color: var(--accent); fill: currentColor; opacity: .35; }
+    .voicestage[data-playing=true] .voiceicon { opacity: 1; }
+    .voiceline { width: 260px; height: 3px; background: var(--border); border-radius: 2px; overflow: hidden; }
+    .voicefill { height: 100%; width: 0; background: var(--accent); }
+    .voiceslot { height: 56px; margin-top: 18px; display: flex; align-items: center; justify-content: center; gap: 12px; }
+    .voiceerr { height: 48px; margin: 0; overflow: hidden; }
+    .voicebtns { height: 48px; margin-bottom: 0; }
   </style>
 </head>
 <body>
@@ -282,9 +302,15 @@
           <div class="bubble" id="p-spkStep">
             <div class="who" data-copy="speakerTitle"></div>
             <p data-copy="speakerGuide"></p>
+            <div class="spkrow">
+              <button class="primary iconbtn" id="p-spkPlay" data-state="stopped" type="button">
+                <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+                <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+              </button>
+              <div class="levelbar" aria-hidden="true"><div class="levelfill" id="p-spkLevel"></div></div>
+            </div>
             <div class="controls">
-              <button class="primary" id="p-spkPlay"></button>
-              <button class="hidden" id="p-spkNext" data-copy="speakerNext"></button>
+              <button class="primary" id="p-spkNext" data-copy="speakerNext" disabled></button>
             </div>
           </div>
           <div class="bubble hidden" id="p-micStep">
@@ -319,7 +345,7 @@
 
       <!-- survey: one block per screen; pre, mid (self-rating) and post, rendered from survey_items.json -->
       <section class="screen hidden" id="p-survey">
-        <div class="progress" id="p-surveyProgress"></div>
+        <div class="progress"><div class="progresslabel" id="p-surveyProgress"></div><div class="progressbar"><div class="progressfill" id="p-surveyBar"></div></div></div>
         <h2 class="surveytitle" id="p-surveyTitle"></h2>
         <p class="instruction" id="p-surveyInstr"></p>
         <div class="devrow hidden" id="p-surveyDevRow"><button type="button" class="devbtn" id="p-surveyFill" data-copy="surveyFill"></button></div>
@@ -341,7 +367,7 @@
       <section class="screen hidden" id="p-qguide">
         <div class="landing">
           <h2 data-copy="qguideTitle"></h2>
-          <ul class="guide big" data-copy-list="qguideItems"></ul>
+          <ul class="guide big" id="p-qguideList"></ul>
           <button class="primary" id="p-qguideStart" data-copy="qguideStart"></button>
         </div>
       </section>
@@ -369,7 +395,7 @@
             <div class="controls">
               <button class="rec live" id="p-doneBtn" data-copy="answerDone"></button>
               <span class="rectime" id="p-elapsed">00:00</span>
-              <span class="muted" data-copy="answerLimit"></span>
+              <span class="muted" id="p-answerLimit"></span>
             </div>
           </div>
           <div class="err" id="p-qError"></div>
@@ -406,13 +432,17 @@
       <section class="screen hidden" id="p-voice">
         <div class="landing center">
           <h2 data-copy="voiceTitle"></h2>
-          <div class="wave hidden" id="p-voiceWave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-          <div class="err" id="p-voiceErr"></div>
-          <div class="controls center-row">
-            <button class="primary hidden" id="p-voicePlay" data-copy="voiceListen"></button>
-            <button class="hidden" id="p-voiceRetry" data-copy="retryBtn"></button>
+          <!-- fixed height: the speaker icon and the thin progress line (no seeking) are always there; only their state changes -->
+          <div class="voicestage" id="p-voiceStage" data-playing="false">
+            <svg class="voiceicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5v5h4l5 4.5v-14l-5 4.5H3zm13.5 2.5a4.5 4.5 0 0 0-2.5-4.03v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/></svg>
+            <div class="voiceline" aria-hidden="true"><div class="voicefill" id="p-voiceFill"></div></div>
+            <div class="voiceslot">
+              <button class="primary hidden" id="p-voicePlay" data-copy="voiceListen"></button>
+              <button class="hidden" id="p-voiceRetry" data-copy="retryBtn"></button>
+            </div>
+            <div class="err voiceerr" id="p-voiceErr"></div>
           </div>
-          <div class="controls center-row">
+          <div class="controls center-row voicebtns">
             <button id="p-voiceReplay" data-copy="voiceReplay" disabled></button>
             <button class="primary" id="p-voiceNext" data-copy="toSurvey" disabled></button>
           </div>

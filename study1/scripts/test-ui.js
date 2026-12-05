@@ -5,6 +5,8 @@
 //   npm run test:ui -- --host <neon endpoint id of the dev branch> [--full] [--audio]
 //   --full   also lets the thinking time (THINK_TIME_MS) run out (auto start) and the answer limit (ANSWER_MAX_MS) pass (auto submit)
 //   --skip-admin  leave out the /admin section (G)
+//   --shots <dir>  also save a screenshot of every participant screen of the text flow (and the voice screen) at 1440 and 1280 px
+//                  wide (scenario and instructions also at 1024 px), numbered in flow order
 //   --audio  upload the recorded chunks (needs Blob credentials in the environment); they are purged afterwards
 // The voice-condition part (section D) needs ELEVENLABS_API_KEY and Blob credentials, otherwise it is skipped.
 // Chrome: CHROME_PATH, default the macOS install.
@@ -19,7 +21,7 @@ import { THINK_TIME_MS, ANSWER_MAX_MS } from "../lib/config.js";
 import { consentVersionLabel } from "../src/consent.js";
 import { parseArgs } from "node:util";
 
-const { values: args } = parseArgs({ options: { full: { type: "boolean", default: false }, audio: { type: "boolean", default: false }, "admin-only": { type: "boolean", default: false }, "skip-admin": { type: "boolean", default: false } } });
+const { values: args } = parseArgs({ options: { full: { type: "boolean", default: false }, audio: { type: "boolean", default: false }, "admin-only": { type: "boolean", default: false }, "skip-admin": { type: "boolean", default: false }, shots: { type: "string" } } });
 process.env.AUDIO_UPLOAD_ENABLED = args.audio ? "true" : "false"; // read by lib/config.js at import time
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -102,6 +104,7 @@ async function newPage() {
   });
   const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++n; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
   await send("Runtime.enable"); await send("Page.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }); // layout checks (widths, one-row scales) need a fixed desktop size
   const ev = async (expression) => {
     const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
@@ -125,7 +128,27 @@ async function newPage() {
     await waitFor(screen(screenId), 20000, `${screenId} after reload`);
     await sleep(400);
   };
-  return { send, ev, waitFor, screen, click, reloadTo, close: () => ws.close() };
+  const resize = (width, height = 900) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  return { send, ev, waitFor, screen, click, reloadTo, resize, close: () => ws.close() };
+}
+
+// screenshots of the screen on display (--shots): the full page height at each desktop width
+let shotSeq = 0;
+async function shot(pg, name, { narrow = false } = {}) {
+  if (!args.shots) return;
+  fs.mkdirSync(args.shots, { recursive: true });
+  const n = String(++shotSeq).padStart(2, "0");
+  await sleep(250); // the fade between screens
+  for (const w of narrow ? [1440, 1280, 1024] : [1440, 1280]) {
+    await pg.resize(w, 900);
+    await sleep(150);
+    const h = await pg.ev(`Math.ceil(document.documentElement.scrollHeight)`);
+    await pg.resize(w, Math.min(Math.max(900, h), 7000));
+    await sleep(150);
+    const { data } = await pg.send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(args.shots, `${n}-${name}-${w}.png`), Buffer.from(data, "base64"));
+  }
+  await pg.resize(1280, 900);
 }
 
 // keeps the page's Audio elements reachable and makes the first play() of every page load fail, like a browser that wants a click
@@ -183,7 +206,15 @@ const DOM_EXPR = `(() => ({
     t: "item", id: el.dataset.item, label: (el.querySelector(".qlabel") || {}).textContent || "", strong: el.querySelectorAll(".qlabel strong").length,
     hint: (el.querySelector(".hint") || {}).textContent || "",
     pills: [...el.querySelectorAll(".pill")].map((p) => p.textContent),
-    anchors: [...el.querySelectorAll(".anchor")].map((a) => ({ text: a.textContent, col: Number(/grid-column:\\s*(\\d+)/.exec(a.getAttribute("style"))[1]) })),
+    anchors: [...el.querySelectorAll(".anchor")].filter((a) => a.textContent).map((a) => ({ text: a.textContent, value: Number(a.dataset.value) })),
+    scale: (() => { // one row: [left label] circles (numbers above) [right label]
+      const sc = el.querySelector(".scale"); if (!sc) return null;
+      const R = (e) => e.getBoundingClientRect(), cy = (b) => b.top + b.height / 2;
+      const l = R(sc.querySelector(".anchor.left")), rr = R(sc.querySelector(".anchor.right")), m = [...sc.querySelectorAll(".mark")].map(R), n = [...sc.querySelectorAll(".pill")].map(R);
+      return { oneRow: m.every((b) => Math.abs(cy(b) - cy(m[0])) < 1) && Math.abs(cy(l) - cy(m[0])) < 14 && Math.abs(cy(rr) - cy(m[0])) < 14,
+        order: l.right <= m[0].left && m[m.length - 1].right <= rr.left,
+        numbersAbove: n.every((b, k) => b.bottom <= m[k].top + 1 && Math.abs(b.left + b.width / 2 - (m[k].left + m[k].width / 2)) < 1) };
+    })(),
     options: [...el.querySelectorAll(".choice span")].map((s) => s.textContent), kind: (el.querySelector(".choice input") || {}).type || "",
     num: !!el.querySelector("input.numinput"), numMax: (el.querySelector("input.numinput") || {}).maxLength, textarea: !!el.querySelector("textarea"),
     placeholder: (el.querySelector("textarea") || {}).placeholder || "", otherBox: !!el.querySelector(".othertext"),
@@ -219,8 +250,9 @@ function expectBlock(phase, block, order, dom, values) {
       const [min, max] = rangeOf(it, block);
       const want = Array.from({ length: max - min + 1 }, (_, k) => String(min + k));
       if (n.pills.join() !== want.join()) bad.push(`${n.id} pills ${n.pills}`);
-      const anchors = Object.entries(anchorsOf(it, block)).map(([v, t]) => ({ text: plain(t), col: Number(v) - min + 1 }));
+      const anchors = Object.entries(anchorsOf(it, block)).map(([v, t]) => ({ text: plain(t), value: Number(v) }));
       if (JSON.stringify(n.anchors) !== JSON.stringify(anchors)) bad.push(`${n.id} anchors ${JSON.stringify(n.anchors)}`);
+      if (!(n.scale.oneRow && n.scale.order && n.scale.numbersAbove)) bad.push(`${n.id} scale layout ${JSON.stringify(n.scale)}`);
     } else if (type === "single" || type === "multi") {
       if (n.options.join("|") !== optionsOf(it).join("|") || n.kind !== (type === "single" ? "radio" : "checkbox")) bad.push(`${n.id} options ${n.options}`);
       if (n.otherBox !== !!otherLabelOf(it)) bad.push(`${n.id} other box`);
@@ -235,7 +267,7 @@ function expectBlock(phase, block, order, dom, values) {
 
 // Walks survey blocks of one phase until `until` is true: checks each rendered block, fills and submits it.
 // overrides apply to matching items; onBlock(blockId, page) runs extra checks while the block is shown.
-async function runSurvey(p, phase, stored, until, { overrides = {}, values = {}, onBlock } = {}) {
+async function runSurvey(p, phase, stored, until, { overrides = {}, values = {}, onBlock, shotPrefix } = {}) {
   const blocks = SURVEY[phase];
   for (let guard = 0; guard < 12; guard++) {
     await p.waitFor(`${p.screen("p-survey")} || (${until})`, 25000, `${phase} survey block or next screen`);
@@ -247,6 +279,7 @@ async function runSurvey(p, phase, stored, until, { overrides = {}, values = {},
     const label = COPY.surveyOf(phase, idx + 1, blocks.length);
     check(`${block.block}: renders as defined`, bad.length === 0 && dom.progress === label, bad.slice(0, 3).join("; ") || dom.progress);
     if (onBlock) await onBlock(block.block, p);
+    if (shotPrefix) await shot(p, `${shotPrefix}-${block.block}`);
     await p.ev(fillExpr(overrides));
     await p.click("p-surveyNext");
     await p.waitFor(`document.getElementById("p-surveyProgress").textContent !== ${JSON.stringify(dom.progress)} || !${p.screen("p-survey")}`, 25000, "block saved");
@@ -295,11 +328,12 @@ async function toQuestion(p, token, sessionId) {
   await p.send("Page.addScriptToEvaluateOnNewDocument", { source: STUB });
   await p.send("Page.navigate", { url: `http://localhost:${PORT}/s/${token}` });
   await p.waitFor(p.screen("p-consent"), 20000, "consent screen");
+  await shot(p, "consent");
   check("tab title is 면접 연습 and no 'AI 면접 코치' header on the page", (await p.ev(`document.title`)) === "면접 연습" && !(await p.ev(`document.body.innerText.includes("AI 면접 코치")`)));
   // consent screen: version label on top, no pdf hyperlink, the download note, no floating button yet
   check("consent screen: version label at the top left, no PDF hyperlink, floating [동의서] still hidden", (await p.ev(`document.querySelector("#p-consentDoc .cver")?.textContent`)) === consentVersionLabel()
     && !(await p.ev(`!!document.querySelector('#p-consent a[href*=".pdf"], #p-consent a[download]')`)) && (await p.ev(`document.getElementById("p-consentFloat").classList.contains("hidden")`)));
-  check("consent screen: the note says the file downloads on [동의합니다] and later from the top right", (await p.ev(`document.querySelector("#p-consent .consentnote").textContent`)) === COPY.consentDownloadNote
+  check("consent screen: the note says the file downloads on [동의합니다] and later from the top right", (await p.ev(`document.querySelector("#p-consent .consentnote").textContent`)) === plain(COPY.consentDownloadNote)
     && /동의합니다.*내려받아집니다/.test(COPY.consentDownloadNote) && /오른쪽 위/.test(COPY.consentDownloadNote));
   const dl = fs.mkdtempSync(path.join(os.tmpdir(), "study1-dl-"));
   await p.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl }).catch(() => p.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: dl }));
@@ -309,6 +343,7 @@ async function toQuestion(p, token, sessionId) {
   await p.ev(`document.querySelector('input[name="p-withdrawData"][value="use"]').click(); document.querySelector('input[name="p-notify"][value="yes"]').click(); document.getElementById("p-consentAgree").click();`);
   await p.click("p-consentBtn");
   await p.waitFor(p.screen("p-device"), 20000, "device test");
+  await shot(p, "device-speaker");
   const first = await gotFile();
   check("[동의합니다]: the consent is recorded and the form downloads at once (연구참여동의서_<참가자번호>.pdf)", !!first && first.subarray(0, 5).toString() === "%PDF-",
     first ? `${first.length} bytes` : "no file");
@@ -319,21 +354,29 @@ async function toQuestion(p, token, sessionId) {
   const again = await gotFile();
   check("the floating [동의서] button downloads the form again", !!again && again.subarray(0, 5).toString() === "%PDF-", again ? `${again.length} bytes` : "no file");
   await sql`UPDATE sessions SET modality = 'text' WHERE id = ${sessionId}`; // flow B is the text condition; its cell came from the slot sequence
-  // speaker: the chime repeats until [정지]; going on is possible only after stopping
-  check("speaker wording", (await p.ev(`document.querySelector("#p-spkStep p").textContent`)) === COPY.speakerGuide);
-  const spk = () => p.ev(`({ label: document.getElementById("p-spkPlay").textContent, nextShown: !document.getElementById("p-spkNext").classList.contains("hidden"), nextDisabled: document.getElementById("p-spkNext").disabled })`);
-  check("before playing: [재생], no way on yet", (await spk()).label === COPY.speakerPlay && !(await spk()).nextShown);
+  // speaker: a play / stop icon button and a level bar; [다음] is enabled by the first play, stopping is optional
+  check("speaker wording", (await p.ev(`document.querySelector("#p-spkStep p").textContent`)) === plain(COPY.speakerGuide) && !COPY.speakerGuide.includes("["));
+  const spk = () => p.ev(`({ state: document.getElementById("p-spkPlay").dataset.state, label: document.getElementById("p-spkPlay").getAttribute("aria-label"), text: document.getElementById("p-spkPlay").textContent.trim(),
+    nextShown: !document.getElementById("p-spkNext").classList.contains("hidden"), nextDisabled: document.getElementById("p-spkNext").disabled, level: parseFloat(document.getElementById("p-spkLevel").style.width) || 0 })`);
+  const before = await spk();
+  check("before playing: a play icon button (no text), [다음] shown but disabled", before.state === "stopped" && before.label === COPY.speakerPlay && before.text === "" && before.nextShown && before.nextDisabled && before.level === 0);
   await p.click("p-spkPlay");
+  await sleep(500);
+  await shot(p, "device-speaker-playing");
+  let peak = 0;
+  for (let k = 0; k < 14; k++) { await sleep(120); peak = Math.max(peak, (await spk()).level); }
   const playing = await spk();
-  await sleep(1600);
+  check("while playing: a stop icon, [다음] already enabled, the level bar follows the output", playing.state === "playing" && playing.label === COPY.speakerStop && playing.nextShown && !playing.nextDisabled && peak > 3, `peak ${peak}%`);
   await p.click("p-spkPlay");
+  await sleep(1500);
   const stopped = await spk();
-  check("while playing the button is [정지] and [다음] waits", playing.label === COPY.speakerStop && playing.nextShown && playing.nextDisabled);
-  check("after [정지]: [재생] again and [다음] is enabled", stopped.label === COPY.speakerPlay && stopped.nextShown && !stopped.nextDisabled);
-  await p.click("p-spkPlay"); await sleep(600); await p.click("p-spkPlay"); // a second play
+  check("after stopping: play icon again, [다음] stays enabled, the level bar falls back", stopped.state === "stopped" && stopped.label === COPY.speakerPlay && !stopped.nextDisabled && stopped.level < 3, `level ${stopped.level}%`);
+  await p.click("p-spkPlay"); await sleep(600); // a second play, ended by [다음]
   await p.click("p-spkNext");
+  check("[다음] while the tone plays goes on to the microphone", await p.ev(`document.getElementById("p-spkStep").classList.contains("hidden") && !document.getElementById("p-micStep").classList.contains("hidden")`));
   await p.click("p-micAllow");
   await p.waitFor(`!document.getElementById("p-micTest").classList.contains("hidden")`, 8000, "mic test panel");
+  await shot(p, "device-mic");
   await p.click("p-micAction"); await sleep(1600); await p.click("p-micAction");
   await p.waitFor(`!document.getElementById("p-micNext").classList.contains("hidden")`, 8000, "mic result");
   const micText = await p.ev(`document.getElementById("p-micResult").textContent`);
@@ -560,6 +603,20 @@ try {
   // ---------- B: the whole flow, scores equal (7 and 7) ----------
   const b = await H.issue("UI-B");
   const p = await newPage();
+  // Korean text breaks at spaces (never inside a word) and avoids a last line of one word
+  const checkBreaks = async (screenId, sel, pg = p) => {
+    const r = await pg.ev(`(() => { const cs = getComputedStyle(document.querySelector(${JSON.stringify(sel)}));
+      return { keepAll: cs.wordBreak === "keep-all", breakWord: cs.overflowWrap === "break-word", pretty: !CSS.supports("text-wrap", "pretty") || cs.textWrap.includes("pretty") }; })()`);
+    check(`${screenId}: text breaks at spaces (word-break keep-all, overflow-wrap break-word, text-wrap pretty where supported)`, r.keepAll && r.breakWord && r.pretty, JSON.stringify(r));
+  };
+  // the look shared by the participant screens: navy accent, flat, no emphasis animation, content width
+  const checkLook = async (screenId, widthPx, pg = p) => {
+    const r = await pg.ev(`(() => { const sec = document.getElementById("${screenId}"); const box = sec.querySelector(".landing") || sec; const btn = sec.querySelector("button.primary");
+      const cs = btn && getComputedStyle(btn); return { width: Math.round(box.getBoundingClientRect().width), bg: cs && cs.backgroundColor, anim: cs && cs.animationName, shadow: cs && cs.boxShadow, radius: cs && parseFloat(cs.borderTopLeftRadius),
+        bodyBg: getComputedStyle(document.body).backgroundColor }; })()`);
+    check(`${screenId}: content ${widthPx}px wide, white page, flat navy button without animation or shadow`,
+      Math.abs(r.width - widthPx) <= 1 && r.bodyBg === "rgb(255, 255, 255)" && r.bg === "rgb(31, 42, 68)" && r.anim === "none" && r.shadow === "none" && r.radius <= 8, JSON.stringify(r));
+  };
   const micText = await toQuestion(p, b.token, b.id);
   check("device test: recognized sentence shown", micText.includes("하늘이 맑고"));
   let tones = [];
@@ -568,13 +625,13 @@ try {
     if (tones.length >= 4) break;
     await sleep(200);
   }
-  check("speaker starts / stops and play durations logged", tones.map((e) => e.type).join() === "speaker_tone_start,speaker_tone_stop,speaker_tone_start,speaker_tone_stop"
-    && tones[1].data.duration_ms >= 1400 && tones[3].data.duration_ms >= 400, tones.filter((e) => e.type.endsWith("stop")).map((e) => e.data.duration_ms).join("/") + " ms");
+  check("speaker starts / stops and play durations logged (the second stop came from [다음])", tones.map((e) => e.type).join() === "speaker_tone_start,speaker_tone_stop,speaker_tone_start,speaker_tone_stop"
+    && tones[1].data.duration_ms >= 800 && tones[3].data.duration_ms >= 400 && tones[3].data.via === "next" && !("via" in tones[1].data), tones.filter((e) => e.type.endsWith("stop")).map((e) => e.data.duration_ms).join("/") + " ms");
   const stored = await storedOrder(b.id);
   const bValues = {};
   let smiOrderSeen;
   await runSurvey(p, "pre", stored, p.screen("p-notice"), { // after the device test the pre-survey comes first, then the notice
-    values: bValues,
+    values: bValues, shotPrefix: "text-pre",
     async onBlock(id, pg) {
       if (id === "pre_background") { // the "기타(직접 입력)" option opens a free-text box
         const box = (shown) => pg.ev(`!document.querySelector('.othertext').classList.contains("hidden") === ${shown}`);
@@ -584,6 +641,21 @@ try {
         check("D3: choosing 기타(직접 입력) shows the free-text box, another option hides it", opened && (await box(false)));
         await pg.ev(`document.getElementById("p-surveyNext").click()`); // nothing answered yet: refused
         check("an unanswered block is refused", (await pg.ev(`document.getElementById("p-surveyErr").textContent`)).includes("응답하지 않은 문항"));
+      }
+      if (id === "pre_ise") {
+        const r = await pg.ev(`(() => { const px = (el) => parseFloat(getComputedStyle(el).fontSize); const it = document.querySelector("#p-surveyItems .evalitem");
+          return { width: Math.round(document.getElementById("p-survey").getBoundingClientRect().width), instr: px(document.getElementById("p-surveyInstr")), stem: px(document.querySelector(".blockstem")), label: px(it.querySelector(".qlabel")),
+            num: px(it.querySelector(".pill")), anchor: px(it.querySelector(".anchor")), points: it.querySelectorAll(".mark").length, left: it.querySelector(".anchor.left").textContent, right: it.querySelector(".anchor.right").textContent,
+            bar: Math.round(parseFloat(document.getElementById("p-surveyBar").style.width)), barLabel: document.getElementById("p-surveyProgress").textContent }; })()`);
+        check("survey screen: 840px wide; block instruction 18px > item 16px > scale numbers and labels 14px", r.width === 840 && r.instr === 18 && r.stem === 18 && r.label === 16 && r.num === 14 && r.anchor === 14, JSON.stringify(r));
+        check("ISE: five points, labels only at the two ends (전혀 자신 없다 / 완전히 자신 있다)", r.points === 5 && r.left === "전혀 자신 없다" && r.right === "완전히 자신 있다");
+        check("progress: one thin bar, filled to the block's share (2 of 3)", r.bar === 67 && r.barLabel === COPY.surveyOf("pre", 2, 3));
+        await checkBreaks("survey", "#p-surveyItems .qlabel", pg);
+        await checkBreaks("survey scale label", "#p-surveyItems .anchor", pg);
+        await checkLook("p-survey", 840, pg);
+        const sel = await pg.ev(`(() => { const r = document.querySelector('#p-surveyItems input[name="ISE1"][value="4"]'); r.click(); const mk = (v) => getComputedStyle(document.querySelector('#p-surveyItems input[name="ISE1"][value="' + v + '"] + .mark')); return { on: mk(4).backgroundColor, off: mk(3).backgroundColor, shape: mk(4).borderRadius, shadow: mk(4).boxShadow }; })()`);
+        check("scale: the selected circle is filled navy, the others stay empty, no extra decoration", sel.on === "rgb(31, 42, 68)" && sel.off === "rgb(255, 255, 255)" && sel.shadow === "none", JSON.stringify(sel));
+        await pg.ev(`document.querySelector('#p-surveyItems input[name="ISE1"]:checked').checked = false`);
       }
       if (id === "pre_smi") {
         smiOrderSeen = (await pg.ev(DOM_EXPR)).nodes.filter((n) => n.t === "item").map((n) => n.id);
@@ -595,8 +667,13 @@ try {
     },
   });
   check("pre-survey done -> notice", await p.ev(p.screen("p-notice")));
+  await shot(p, "notice");
   const notice = await p.ev(`({ title: document.querySelector("#p-notice h2").textContent, items: [...document.querySelectorAll("#p-notice li")].map((l) => l.textContent), btn: document.getElementById("p-noticeConfirm").textContent })`);
-  check("notice: wording and the confirm button", notice.title === COPY.noticeTitle && notice.items.join("|") === COPY.noticeItems.join("|") && notice.btn === COPY.noticeConfirm);
+  check("notice: wording and the confirm button", notice.title === COPY.noticeTitle && notice.items.join("|") === COPY.noticeItems.map(plain).join("|") && notice.btn === COPY.noticeConfirm);
+  await checkBreaks("notice", "#p-notice li");
+  await checkLook("p-notice", 720);
+  check("notice: the first item is the screen-leaving notice from the spec; no square brackets in the instructions",
+    notice.items[0] === "실험이 끝날 때까지 이 창에서만 진행해 주세요. 진행 중 화면 이탈 여부가 기록됩니다." && !notice.items.join("").includes("["));
   await p.reloadTo("p-notice");
   check("reload on the notice -> the notice again", true);
   await p.click("p-noticeConfirm");
@@ -611,12 +688,26 @@ try {
     intro: document.querySelector('#p-scenario [data-copy="scenarioIntro"]').textContent, body: document.querySelector("#p-scenario .text").textContent })`);
   check("scenario: title and body as in copy.js; the line under the title only when copy.js has one (empty -> not rendered)",
     sc.title === COPY.scenarioTitle && sc.body === COPY.scenarioBody && (COPY.scenarioIntro === "" ? sc.introHidden : !sc.introHidden && sc.intro === COPY.scenarioIntro));
+  await shot(p, "scenario", { narrow: true });
+  check("scenario: third sentence as in the spec", sc.body.split("\n")[2] === "주어지는 면접 질문에 답변하면, AI 코치가 그 답변에 대해 피드백을 제공합니다.");
+  await checkBreaks("scenario", "#p-scenario .text");
+  for (const w of [1440, 1024]) { // the wide and the narrow desktop widths keep the 720px column
+    await p.resize(w);
+    const bw = await p.ev(`Math.round(document.querySelector("#p-scenario .landing").getBoundingClientRect().width)`);
+    check(`scenario at ${w}px: the column is ${Math.min(720, w - 40)}px wide`, Math.abs(bw - Math.min(720, w - 40)) <= 1, `${bw}px`);
+  }
+  await p.resize(1280);
   await p.click("p-scenarioNext");
 
   // answer instructions: the countdown must not run here
   await p.waitFor(p.screen("p-qguide"), 5000, "answer instructions");
   const guide = await p.ev(`({ title: document.querySelector("#p-qguide h2").textContent, items: [...document.querySelectorAll("#p-qguide li")].map((l) => l.textContent), btn: document.getElementById("p-qguideStart").textContent })`);
-  check("answer instructions: wording and [시작하기]", guide.title === COPY.qguideTitle && guide.items.join("|") === COPY.qguideItems.join("|") && guide.btn === COPY.qguideStart);
+  check("answer instructions: wording and [시작하기]", guide.title === COPY.qguideTitle && guide.items.join("|") === COPY.qguideItems(THINK_TIME_MS, ANSWER_MAX_MS).map(plain).join("|") && guide.btn === COPY.qguideStart);
+  await shot(p, "question-guide", { narrow: true });
+  await checkBreaks("answer instructions", "#p-qguide li");
+  const gtxt = await p.ev(`({ bold: [...document.querySelectorAll("#p-qguide li strong")].map((e) => e.textContent), text: document.getElementById("p-qguideList").textContent })`);
+  check("answer instructions: buttons are bold without brackets; the times are the config's (THINK_TIME_MS, ANSWER_MAX_MS)",
+    gtxt.bold.join("|") === "답변 시작|답변 완료" && !/[\[\]]/.test(gtxt.text) && gtxt.text.includes(`${THINK_TIME_MS / 1000}초 동안`) && gtxt.text.includes("최대 1분 30초이며") && ANSWER_MAX_MS === 90000 && THINK_TIME_MS === 30000, gtxt.text.slice(0, 60));
   check("the question is not on screen yet", !(await p.ev(p.screen("p-question"))));
   await sleep(3500); // time spent reading the instructions must not eat into the thinking time
   await p.click("p-qguideStart");
@@ -625,10 +716,10 @@ try {
   const thinkSec = THINK_TIME_MS / 1000;
   check(`the countdown starts when the question appears (still ${thinkSec} after 3.5 s on the instructions)`, new RegExp(`^(${thinkSec}|${thinkSec - 1})초$`).test(think0), think0);
   const qs = await p.ev(`({ text: document.getElementById("p-questionText").textContent, visible: document.getElementById("p-question").innerText,
-    label: !!document.querySelector("#p-question .who"), hint: !!document.getElementById("p-questionHint"), icons: document.querySelectorAll("#participantView img, #participantView svg, #participantView canvas").length })`);
+    label: !!document.querySelector("#p-question .who"), hint: !!document.getElementById("p-questionHint"), icons: document.querySelectorAll("#p-question img, #p-question svg, #p-question canvas").length })`);
   check("question screen: only the question in its box — no coach label or icon, no hint line", qs.text === QUESTIONS.q2 && !qs.label && !qs.hint && qs.icons === 0 && !qs.visible.includes("AI 코치"));
   check("... countdown and [답변 시작], without the long instructions or any header",
-    qs.visible.includes(COPY.thinkLabel) && qs.visible.includes(COPY.answerStart) && !qs.visible.includes("주어집니다") && !qs.visible.includes("최대 2분") && !qs.visible.includes("AI 면접 코치"));
+    qs.visible.includes(COPY.thinkLabel) && qs.visible.includes(COPY.answerStart) && !qs.visible.includes("주어집니다") && !qs.visible.includes(COPY.answerLimit(ANSWER_MAX_MS)) && !qs.visible.includes("AI 면접 코치"));
   let flowEvents = [];
   for (let i = 0; i < 25 && !flowEvents.includes("question_shown"); i++) { // sent in the background
     flowEvents = [...new Set((await sql`SELECT type FROM events WHERE session_id = ${b.id} AND type IN ('device_test_done','survey_pre_submitted','notice_confirmed','scenario_shown','question_guide_shown','question_shown') ORDER BY seq`).map((e) => e.type))];
@@ -651,6 +742,7 @@ try {
   await p.waitFor(p.screen("p-question"), 5000, "question screen after the instructions");
   const thinkAfter = await p.ev(`document.getElementById("p-thinkTime").textContent`);
   check("... and the countdown starts over", parseInt(thinkAfter) > parseInt(thinkBefore), `${thinkBefore} -> ${thinkAfter}`);
+  await shot(p, "question-thinking");
   if (args.full) {
     const t0 = Date.now();
     await p.waitFor(`!document.getElementById("p-answering").classList.contains("hidden")`, 60000, "auto-started answer");
@@ -660,14 +752,16 @@ try {
     await p.click("p-startBtn");
     await p.waitFor(`!document.getElementById("p-answering").classList.contains("hidden")`, 10000, "answering panel");
     await sleep(4500); // a few segments and one recognizer restart
+    await shot(p, "question-answering");
     check("transcript is not shown while answering", !(await p.ev(`document.querySelector("#p-question").textContent.includes("제가 이끌어서")`)));
     await p.click("p-doneBtn");
   }
   await p.waitFor(`${p.screen("p-survey")} && document.getElementById("p-surveyProgress").textContent === ${JSON.stringify(COPY.surveyProgress.mid)}`, 30000, "self-rating after the answer");
-  await runSurvey(p, "mid", stored, p.screen("p-feedback"), { overrides: { SA_pre: 7 }, values: bValues });
+  await runSurvey(p, "mid", stored, p.screen("p-feedback"), { overrides: { SA_pre: 7 }, values: bValues, shotPrefix: "text-mid" });
   await p.waitFor(p.screen("p-feedback"), 90000, "feedback");
   check("feedback shown whole", (await p.ev(`document.getElementById("p-feedbackText").textContent`)).length > 20);
-  const coachRefs = (id) => p.ev(`({ marks: [...document.querySelectorAll("#${id} .who, #${id} h2")].map((e) => e.textContent), icons: document.querySelectorAll("#participantView img, #participantView svg, #participantView canvas").length })`);
+  await shot(p, "feedback-text");
+  const coachRefs = (id) => p.ev(`({ marks: [...document.querySelectorAll("#${id} .who, #${id} h2")].map((e) => e.textContent), icons: document.querySelectorAll("#${id} img, #${id} svg, #${id} canvas").length })`);
   const tc = await coachRefs("p-feedback");
   check("text feedback screen: the coach is named once (the label above the text), no icon or image", tc.marks.length === 1 && tc.marks[0] === COPY.feedbackTitle && tc.icons === 0, tc.marks.join(" | "));
   const ftB = await waitRow("feedback_timing", b.id);
@@ -678,7 +772,7 @@ try {
 
   let oeChecked = false;
   await runSurvey(p, "post", stored, p.screen("p-debrief"), {
-    overrides: { SA_post: 7 }, values: bValues,
+    overrides: { SA_post: 7 }, values: bValues, shotPrefix: "text-post",
     async onBlock(id, pg) {
       if (id === "post_oe1") {
         const label = await pg.ev(`document.querySelector("#p-surveyItems .qlabel").textContent`);
@@ -693,10 +787,13 @@ try {
   });
   check("OE1 block was reached", oeChecked);
   check("post-survey submitted -> debriefing", await p.ev(p.screen("p-debrief")));
+  await shot(p, "debrief");
+  await checkBreaks("p-debrief", "#p-debrief .text");
   check("debriefing wording", (await p.ev(`document.querySelector("#p-debrief .text").textContent`)) === COPY.debriefBody
     && COPY.debriefBody.includes("객관적이거나 전문적인 평가가 아닙니다") && !COPY.debriefBody.includes("설계된"));
   await p.click("p-debriefConfirm");
   await p.waitFor(p.screen("p-end"), 10000, "completion screen");
+  await shot(p, "end");
   const [fin] = await sql`SELECT status, valid, debriefed_at FROM sessions WHERE id = ${b.id}`;
   check("session completed + valid (AT1 and AT2 answered correctly in the page) + debriefed", fin.status === "completed" && fin.valid === true && fin.debriefed_at !== null);
   const [oe1] = await sql`SELECT value, shown_text FROM responses WHERE session_id = ${b.id} AND item_id = 'OE1'`;
@@ -832,10 +929,13 @@ try {
     const chunks = (ans.feedback.match(/[가-힣 ]{10,}/g) || []).map((c) => c.trim()).filter((c) => c.length >= 10).slice(0, 4);
     const dom = await pd.ev(`({ html: document.documentElement.outerHTML, text: document.body.innerText, media: document.querySelectorAll("audio, video").length,
       title: document.querySelector("#p-voice h2").textContent, replay: document.getElementById("p-voiceReplay").disabled, next: document.getElementById("p-voiceNext").disabled })`);
+    const voiceRects = () => pd.ev(`JSON.stringify(["p-voiceReplay", "p-voiceNext"].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }))`);
+    const rectBlocked = await voiceRects(); // [피드백 듣기] is showing (autoplay refused)
+    await shot(pd, "voice-before-play");
     check("voice: only the neutral line is shown, no <audio> element or controls in the page", dom.title === COPY.voiceTitle && dom.media === 0);
-    const vc = await pd.ev(`({ marks: [...document.querySelectorAll("#p-voice .who, #p-voice h2")].map((e) => e.textContent), icons: document.querySelectorAll("#participantView img, #participantView svg, #participantView canvas").length })`);
+    const vc = await pd.ev(`({ marks: [...document.querySelectorAll("#p-voice .who, #p-voice h2")].map((e) => e.textContent), icons: document.querySelectorAll("#p-voice img, #p-voice canvas").length, svgs: document.querySelectorAll("#p-voice svg").length })`);
     if (COPY.voiceTitle !== COPY.feedbackTitle) console.log(`NOTE  the voice screen's coach line ("${COPY.voiceTitle}") differs from the text screen's label ("${COPY.feedbackTitle}")`);
-    check("voice feedback screen: the coach is named once (the line), no icon or image — as many references as the text screen", vc.marks.length === 1 && vc.marks[0] === COPY.voiceTitle && vc.icons === 0 && vc.marks.length === tc.marks.length);
+    check("voice feedback screen: the coach is named once (the line), no icon or image — as many references as the text screen", vc.marks.length === 1 && vc.marks[0] === COPY.voiceTitle && vc.icons === 0 && vc.svgs === 1 && vc.marks.length === tc.marks.length);
     check("voice: the feedback text is nowhere in the DOM or the visible text", chunks.length >= 2 && chunks.every((c) => !dom.html.includes(c) && !dom.text.includes(c)), `${chunks.length} passages checked`);
     check("voice: autoplay refused -> [피드백 듣기]; replay and next are still disabled", dom.replay && dom.next);
     let evs = [];
@@ -846,9 +946,11 @@ try {
     await pd.click("p-voicePlay");
     await pd.waitFor(`window.__audios[0] && window.__audios[0].currentTime > 0.6 && !window.__audios[0].paused`, 15000, "playing");
     const media = await pd.ev(`({ controls: window.__audios[0].controls, rate: window.__audios[0].playbackRate, duration: window.__audios[0].duration,
-      wave: !document.getElementById("p-voiceWave").classList.contains("hidden"), replay: document.getElementById("p-voiceReplay").disabled, next: document.getElementById("p-voiceNext").disabled })`);
+      playing: document.getElementById("p-voiceStage").dataset.playing === "true", fill: parseFloat(document.getElementById("p-voiceFill").style.width) || 0, replay: document.getElementById("p-voiceReplay").disabled, next: document.getElementById("p-voiceNext").disabled })`);
+    const rectPlaying = await voiceRects();
+    await shot(pd, "voice-playing");
     const [fa] = await sql`SELECT audio_seconds FROM feedback_audio WHERE session_id = ${d.s.id}`;
-    check("voice: plays without controls at normal speed, shows the play indicator; replay and next wait for the end", !media.controls && media.rate === 1 && media.wave && media.replay && media.next);
+    check("voice: plays without controls at normal speed, shows the play indicator and the progress line; replay and next wait for the end", !media.controls && media.rate === 1 && media.playing && media.fill > 0 && media.replay && media.next);
     check("voice: the length the page plays matches the recorded audio_seconds", Math.abs(media.duration - Number(fa.audio_seconds)) < 0.35, `${media.duration.toFixed(2)} s vs ${fa.audio_seconds}`);
 
     // leave during the playback: the stored audio again from the start, nothing generated
@@ -868,6 +970,9 @@ try {
     await pd.click("p-voiceReplay");
     await sleep(900);
     check("voice: [다시 듣기] plays it again from the beginning", await pd.ev(`window.__audios[0].currentTime < 2 && !window.__audios[0].paused`));
+    const rectReplay = await voiceRects();
+    check("voice: [다시 듣기] and [설문으로 넘어가기] stay at the same place before the first play, while playing and after the end",
+      rectBlocked === rectPlaying && rectPlaying === rectReplay && JSON.parse(rectBlocked).every((r) => r[2] > 0), `${rectBlocked} | ${rectPlaying} | ${rectReplay}`);
     await pd.click("p-voiceNext");
     await pd.waitFor(`${pd.screen("p-survey")} && document.getElementById("p-surveyProgress").textContent.startsWith("사후")`, 15000, "post-survey");
     let all = [];
