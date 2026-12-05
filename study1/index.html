@@ -8,7 +8,7 @@
     :root {
       --bg: #ffffff; --surface: #ffffff; --border: #d9dde5; --line: #9aa3b2;
       --text: #1f2937; --muted: #5b6472;
-      --accent: #1F2A44; --accent-hover: #141c30; --accent-weak: #e9ecf3; --live: #b42318; --radius: 6px;
+      --accent: #1E3A5F; --accent-hover: #162c49; --accent-weak: #e8edf4; --live: #b42318; --radius: 6px;
       --dev-bg: #fef3c7; --dev-border: #f59e0b; --dev-text: #78350f;
     }
     * { box-sizing: border-box; }
@@ -208,7 +208,7 @@
     .countdown { font-size: 17px; }
     .meter { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin: 12px 0; }
     .meterfill { height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
-    .spinner { width: 32px; height: 32px; margin: 24px auto 16px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+    .spinner { width: 20px; height: 20px; margin: 24px auto 16px; border: 2px solid #e3e6eb; border-top-color: #8a93a3; border-radius: 50%; animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } .meterfill { transition: none; } }
     a.btn { display: inline-flex; align-items: center; font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; padding: 12px 22px; min-height: 48px; border-radius: 6px; border: 1px solid var(--border); }

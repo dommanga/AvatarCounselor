@@ -288,7 +288,9 @@ export function initParticipantView(root) {
     const blocks = survey[surveyPhase];
     const block = applyOrder(blocks[i], session.survey_order?.[surveyPhase]?.[blocks[i].block]);
     show("p-survey");
-    $("p-surveyProgress").textContent = COPY.surveyOf(surveyPhase, i + 1, blocks.length);
+    $("p-surveyProgress").textContent = COPY.surveyOf(surveyPhase);
+    $("p-surveyProgress").dataset.index = String(i); // which block (tests read it; the label is the same for every block of a phase)
+    $("p-surveyBar").parentElement.classList.toggle("hidden", surveyPhase === "mid"); // the self-rating has the label only
     $("p-surveyBar").style.width = `${((i + 1) / blocks.length) * 100}%`;
     $("p-surveyTitle").textContent = block.title || "";
     $("p-surveyTitle").classList.toggle("hidden", !block.title);

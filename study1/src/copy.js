@@ -82,7 +82,7 @@ export const COPY = {
 
   // ---------- surveys ----------
   surveyProgress: { pre: "사전 설문", mid: "자기 평가", post: "사후 설문" },
-  surveyOf: (phase, i, n) => (n > 1 ? `${COPY.surveyProgress[phase]} ${i} / ${n}` : COPY.surveyProgress[phase]),
+  surveyOf: (phase) => COPY.surveyProgress[phase], // the block name only; the bar shows how far (not on the self-rating)
   surveyTextPlaceholder: (n) => `${n}자 이상 입력해 주세요.`,
   surveyNext: "다음",
   surveySubmit: "제출",
@@ -95,7 +95,7 @@ export const COPY = {
   noticeItems: [
     "실험이 끝날 때까지 이 창에서만 진행해 주세요. 진행 중 화면 이탈 여부가 기록됩니다.",
     "다른 AI 도구, 검색, 휴대전화 등을 사용하지 말아 주세요.",
-    "원활한 음성 인식을 위해 조용한 곳에서 진행해 주세요.",
+    "원활한 음성 인식을 위해, 조용한 공간에서 중간에 멈추지 않고 진행해 주세요.",
   ],
   noticeConfirm: "확인했습니다",
 

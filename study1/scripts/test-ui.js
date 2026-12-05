@@ -200,6 +200,7 @@ const fillExpr = (overrides = {}) => `(() => { const ov = ${JSON.stringify(overr
 const plain = (s) => String(s ?? "").replace(/\*\*/g, "");
 const DOM_EXPR = `(() => ({
   progress: document.getElementById("p-surveyProgress").textContent,
+  index: Number(document.getElementById("p-surveyProgress").dataset.index), barShown: !document.querySelector("#p-survey .progressbar").classList.contains("hidden"),
   title: document.getElementById("p-surveyTitle").classList.contains("hidden") ? "" : document.getElementById("p-surveyTitle").textContent,
   instruction: document.getElementById("p-surveyInstr").classList.contains("hidden") ? "" : document.getElementById("p-surveyInstr").textContent,
   nodes: [...document.querySelectorAll("#p-surveyItems > *")].map((el) => el.classList.contains("evalitem") ? {
@@ -273,16 +274,16 @@ async function runSurvey(p, phase, stored, until, { overrides = {}, values = {},
     await p.waitFor(`${p.screen("p-survey")} || (${until})`, 25000, `${phase} survey block or next screen`);
     if (await p.ev(until)) return;
     const dom = await p.ev(DOM_EXPR);
-    const idx = Number(/(\d+) \//.exec(dom.progress)?.[1] ?? 1) - 1;
-    const block = blocks[blocks.length === 1 ? 0 : idx];
+    const idx = dom.index;
+    const block = blocks[idx];
     const bad = expectBlock(phase, block, stored[phase][block.block], dom, values);
-    const label = COPY.surveyOf(phase, idx + 1, blocks.length);
-    check(`${block.block}: renders as defined`, bad.length === 0 && dom.progress === label, bad.slice(0, 3).join("; ") || dom.progress);
+    const label = COPY.surveyOf(phase);
+    check(`${block.block}: renders as defined`, bad.length === 0 && dom.progress === label && !/\d/.test(dom.progress) && dom.barShown === (phase !== "mid"), bad.slice(0, 3).join("; ") || dom.progress);
     if (onBlock) await onBlock(block.block, p);
     if (shotPrefix) await shot(p, `${shotPrefix}-${block.block}`);
     await p.ev(fillExpr(overrides));
     await p.click("p-surveyNext");
-    await p.waitFor(`document.getElementById("p-surveyProgress").textContent !== ${JSON.stringify(dom.progress)} || !${p.screen("p-survey")}`, 25000, "block saved");
+    await p.waitFor(`document.getElementById("p-surveyProgress").dataset.index !== ${JSON.stringify(String(dom.index))} || document.getElementById("p-surveyProgress").textContent !== ${JSON.stringify(dom.progress)} || !${p.screen("p-survey")}`, 25000, "block saved");
     for (const it of block.items) if (it.id in overrides) values[it.id] = overrides[it.id];
   }
 }
@@ -615,7 +616,7 @@ try {
       const cs = btn && getComputedStyle(btn); return { width: Math.round(box.getBoundingClientRect().width), bg: cs && cs.backgroundColor, anim: cs && cs.animationName, shadow: cs && cs.boxShadow, radius: cs && parseFloat(cs.borderTopLeftRadius),
         bodyBg: getComputedStyle(document.body).backgroundColor }; })()`);
     check(`${screenId}: content ${widthPx}px wide, white page, flat navy button without animation or shadow`,
-      Math.abs(r.width - widthPx) <= 1 && r.bodyBg === "rgb(255, 255, 255)" && r.bg === "rgb(31, 42, 68)" && r.anim === "none" && r.shadow === "none" && r.radius <= 8, JSON.stringify(r));
+      Math.abs(r.width - widthPx) <= 1 && r.bodyBg === "rgb(255, 255, 255)" && r.bg === "rgb(30, 58, 95)" && r.anim === "none" && r.shadow === "none" && r.radius <= 8, JSON.stringify(r));
   };
   const micText = await toQuestion(p, b.token, b.id);
   check("device test: recognized sentence shown", micText.includes("하늘이 맑고"));
@@ -649,12 +650,12 @@ try {
             bar: Math.round(parseFloat(document.getElementById("p-surveyBar").style.width)), barLabel: document.getElementById("p-surveyProgress").textContent }; })()`);
         check("survey screen: 840px wide; block instruction 18px > item 16px > scale numbers and labels 14px", r.width === 840 && r.instr === 18 && r.stem === 18 && r.label === 16 && r.num === 14 && r.anchor === 14, JSON.stringify(r));
         check("ISE: five points, labels only at the two ends (전혀 자신 없다 / 완전히 자신 있다)", r.points === 5 && r.left === "전혀 자신 없다" && r.right === "완전히 자신 있다");
-        check("progress: one thin bar, filled to the block's share (2 of 3)", r.bar === 67 && r.barLabel === COPY.surveyOf("pre", 2, 3));
+        check("progress: one thin bar, filled to the block's share (2 of 3)", r.bar === 67 && r.barLabel === "사전 설문");
         await checkBreaks("survey", "#p-surveyItems .qlabel", pg);
         await checkBreaks("survey scale label", "#p-surveyItems .anchor", pg);
         await checkLook("p-survey", 840, pg);
         const sel = await pg.ev(`(() => { const r = document.querySelector('#p-surveyItems input[name="ISE1"][value="4"]'); r.click(); const mk = (v) => getComputedStyle(document.querySelector('#p-surveyItems input[name="ISE1"][value="' + v + '"] + .mark')); return { on: mk(4).backgroundColor, off: mk(3).backgroundColor, shape: mk(4).borderRadius, shadow: mk(4).boxShadow }; })()`);
-        check("scale: the selected circle is filled navy, the others stay empty, no extra decoration", sel.on === "rgb(31, 42, 68)" && sel.off === "rgb(255, 255, 255)" && sel.shadow === "none", JSON.stringify(sel));
+        check("scale: the selected circle is filled navy, the others stay empty, no extra decoration", sel.on === "rgb(30, 58, 95)" && sel.off === "rgb(255, 255, 255)" && sel.shadow === "none", JSON.stringify(sel));
         await pg.ev(`document.querySelector('#p-surveyItems input[name="ISE1"]:checked').checked = false`);
       }
       if (id === "pre_smi") {
