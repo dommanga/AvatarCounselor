@@ -46,14 +46,44 @@ const plainValue = (v) => {
 const prep = (rows) => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, plainValue(v)])));
 const csv = (rows, cols) => BOM + toCsv(prep(rows), cols);
 
-// Short-mode sessions (pilot, test only) come in only with includeShort, whatever includeTest says; includeTest covers full-mode test sessions.
-export async function buildExport({ includeIncomplete = false, includeTest = false, includeShort = false } = {}) {
+const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const idList = (x, what) => {
+  if (!Array.isArray(x) || !x.length || !x.every((v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(v))) throw bad(`${what}를 하나 이상 골라 주세요.`);
+  return [...new Set(x)];
+};
+
+// What the export screen lists for the chosen batches: one row per session with the flags worth a look before exporting.
+// -> [{ participant_id, batch_id, status, mode, stance, modality, completed_at, valid, flags: [codes] }]
+export async function exportCandidates(batches) {
+  const list = idList(batches, "배치");
+  const rows = await db()`
+    SELECT s.participant_id, s.batch_id, s.is_test, s.status, s.mode, s.stance, s.modality, s.completed_at, s.valid, s.current_stage, s.resume_count, s.retry_used,
+           s.lock_reason, s.destroy_pending, s.data_purged_at, s.audio_purged_at,
+           coalesce(bool_or(a.answer_short), false) AS answer_short, coalesce(bool_or(a.answer_truncated), false) AS answer_truncated, coalesce(bool_or(a.injected), false) AS injected
+    FROM sessions s LEFT JOIN answers a ON a.session_id = s.id AND a.question_id <> 'practice'
+    WHERE s.batch_id = ANY(${list}::text[])
+    GROUP BY s.id ORDER BY s.participant_id`;
+  return rows.map((r) => ({
+    participant_id: r.participant_id, batch_id: r.batch_id, status: r.status, mode: r.mode, stance: r.stance, modality: r.modality, completed_at: r.completed_at, valid: r.valid, current_stage: r.current_stage,
+    flags: [r.valid === false && "attention_failed", r.answer_short && "answer_short", r.answer_truncated && "answer_truncated", r.injected && "injected", r.resume_count > 0 && "resumed",
+      r.retry_used && "retry_used", r.lock_reason && `locked:${r.lock_reason}`, r.destroy_pending && "destroy_pending", (r.data_purged_at || r.audio_purged_at) && "purged"].filter(Boolean),
+  }));
+}
+
+// batches: the chosen batches; only: the participant ids kept (null = every session of the batches)
+export async function buildExport({ batches, only = null } = {}) {
   const sql = db();
+  const chosen = idList(batches, "배치");
+  const keep = only === null ? null : idList(only, "세션");
   const sessions = await sql`
     SELECT * FROM sessions
-    WHERE (CASE WHEN mode = 'short' THEN ${includeShort}::boolean ELSE (${includeTest}::boolean OR NOT is_test) END)
-      AND (${includeIncomplete}::boolean OR status = 'completed')
+    WHERE batch_id = ANY(${chosen}::text[]) AND (${keep}::text[] IS NULL OR participant_id = ANY(${keep}::text[]))
     ORDER BY participant_id`;
+  if (keep) {
+    const found = new Set(sessions.map((x) => x.participant_id));
+    const unknown = keep.filter((x) => !found.has(x));
+    if (unknown.length) throw bad(`고른 배치에 없는 세션입니다: ${unknown.slice(0, 5).join(", ")}${unknown.length > 5 ? " …" : ""}`);
+  }
   const ids = sessions.map((s) => s.id);
   const q = (text) => sql.query(text, [ids]);
   const [responses, answers, events, timing, audio, completedAudit] = await Promise.all([
@@ -117,7 +147,8 @@ export async function buildExport({ includeIncomplete = false, includeTest = fal
   const manifest = {
     export_schema: EXPORT_SCHEMA,
     exported_at: new Date().toISOString(),
-    filter: { include_incomplete: includeIncomplete, include_test: includeTest, include_short: includeShort },
+    batches: chosen,
+    participant_ids: sessions.map((x) => x.participant_id),
     survey_versions: [...new Set(sessions.map((s) => s.survey_version).filter(Boolean))].sort(),
     codebook_survey_version: SURVEY.version,
     commit_sha: [...new Set(sessions.map((s) => s.config?.app?.commit).filter(Boolean))],
@@ -130,11 +161,20 @@ export async function buildExport({ includeIncomplete = false, includeTest = fal
   return { files: { ...files, "manifest.json": JSON.stringify(manifest, null, 2) + "\n" }, manifest };
 }
 
-// -> { zip: Buffer, manifest, name }; also written to audit_log
-export async function exportZip({ includeIncomplete = false, includeTest = false, includeShort = false, actor = "admin" } = {}) {
-  const { files, manifest } = await buildExport({ includeIncomplete, includeTest, includeShort });
+// -> { zip: Buffer, manifest, name }; also written to audit_log. Sessions of the chosen batches that are left out (`only` does not
+// list them) are recorded there with the reason, which is required then; the manifest only names the batches and the exported ids.
+export async function exportZip({ batches, only = null, reason = null, actor = "admin" } = {}) {
+  const chosen = idList(batches, "배치");
+  let excluded = [];
+  if (only !== null) {
+    const keep = new Set(idList(only, "세션"));
+    excluded = (await exportCandidates(chosen)).map((x) => x.participant_id).filter((x) => !keep.has(x));
+    if (excluded.length && String(reason ?? "").trim().length < 2) throw bad("내보내기에서 뺀 세션이 있습니다. 사유를 입력해 주세요.");
+  }
+  const { files, manifest } = await buildExport({ batches: chosen, only });
   const zip = zipFiles(Object.entries(files).map(([name, data]) => ({ name, data })));
   await db()`INSERT INTO audit_log (actor, action, detail)
-    VALUES (${actor}, 'exported', ${JSON.stringify({ filter: manifest.filter, sessions: manifest.files["sessions.csv"].rows, files: Object.fromEntries(Object.entries(manifest.files).filter(([, v]) => v.rows !== undefined).map(([k, v]) => [k, v.rows])), bytes: zip.length })}::jsonb)`;
+    VALUES (${actor}, 'exported', ${JSON.stringify({ batches: chosen, sessions: manifest.participant_ids.length, excluded, ...(excluded.length && { excluded_reason: String(reason).trim() }),
+      files: Object.fromEntries(Object.entries(manifest.files).filter(([, v]) => v.rows !== undefined).map(([k, v]) => [k, v.rows])) })}::jsonb)`;
   return { zip, manifest, name: `study1-export-${manifest.exported_at.slice(0, 19).replace(/[:T]/g, "-")}.zip` };
 }

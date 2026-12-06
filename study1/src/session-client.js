@@ -171,6 +171,7 @@ export function createSessionClient(token, { onAuthError, onBlocked } = {}) {
       flush();
     },
     pendingEvents: () => queue.length,
+    drainEvents,
 
     // The completing event is sent directly and awaited, so the page moves on only once the server has
     // completed the session: survey_post_submitted, or in short mode next_clicked on the last feedback. -> { participant_id }

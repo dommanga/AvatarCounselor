@@ -108,6 +108,7 @@ function show(view) {
   for (const v of ["participants", "issue", "cells", "stt", "purge", "export", "audit"]) $(`v-${v}`).classList.toggle("hidden", v !== view);
   for (const a of document.querySelectorAll("nav.side a")) a.classList.toggle("active", a.dataset.view === view);
   closePanel(); // a detail panel never stays open across menu entries (its audio stops with it)
+  if (view === "export") loadExportBatches().catch((e) => { if (!e.silent) $("xErr").textContent = e.message; });
   refresh();
 }
 window.addEventListener("hashchange", () => show(location.hash.slice(1) || "participants"));
@@ -118,10 +119,16 @@ async function refresh() {
   else if (state.view === "cells") await loadCells();
   else if (state.view === "stt") await loadStt();
   else if (state.view === "purge") await loadPurgeCandidates();
-  else if (state.view === "export") return;
+  else if (state.view === "export") return; // loaded when the view opens; not under the researcher's hands
   else await loadAudit();
 }
-setInterval(() => { if (!document.hidden && !$("dlg").open && !$("app").classList.contains("hidden")) refresh().catch(() => {}); }, 30_000);
+// Every 30 s (window.__refreshMs only for the browser test) while this tab is visible, and at once when the tab comes back to the front
+// (a hidden tab's timers are throttled to about once a minute). The cells view shows when it was last refreshed.
+const REFRESH_MS = window.__refreshMs || 30_000;
+window.__adminRefreshMs = REFRESH_MS; // read by the browser test
+const autoRefresh = () => { if (!document.hidden && !$("dlg").open && !$("app").classList.contains("hidden")) refresh().catch(() => {}); };
+setInterval(autoRefresh, REFRESH_MS);
+document.addEventListener("visibilitychange", autoRefresh);
 
 // ===== participants =====
 const COLS = [
@@ -356,30 +363,70 @@ const conditionDialog = (d) => ask({
 // ===== issue =====
 for (const [id, list] of [["iStance", CONDITIONS], ["sStance", CONDITIONS]]) $(id).innerHTML = list.map((c) => `<option value="${c}">${STANCE[c]}</option>`).join("");
 for (const id of ["iModality", "sModality"]) $(id).innerHTML = MODALITIES.map((m) => `<option>${m}</option>`).join("");
-$("iTest").addEventListener("change", (e) => { for (const el of document.querySelectorAll(".testonly")) el.classList.toggle("hidden", !e.target.checked); });
+// the batch decides which inputs are shown (the server enforces the same rules: lib/batches.js)
+const KIND = { main: "본 실험", pilot: "파일럿", test: "테스트" };
+const batchById = (id) => state.batches?.find((b) => b.batch_id === id);
+function applyBatch({ reset = true } = {}) {
+  const b = batchById($("iBatchSel").value);
+  const preset = !!b && b.kind !== "main";
+  for (const el of document.querySelectorAll(".presetonly")) el.classList.toggle("hidden", !preset);
+  document.querySelector(".shareopt").classList.toggle("hidden", !b || b.kind !== "test");
+  document.querySelector(".shareauto").classList.toggle("hidden", !b || b.kind !== "pilot");
+  $("iGo").disabled = !b;
+  $("iBatchInfo").textContent = b ? `${KIND[b.kind]} · 세션 ${b.sessions}개${b.memo ? ` · ${b.memo}` : ""}` : "배치를 만들어 주세요 (새 배치)";
+  if (reset) {
+    $("iShare").checked = false;
+    const exp = b?.default_expires_at ?? state.defaultExpiry;
+    if (exp) $("iExpires").value = toLocalInput(exp);
+  }
+}
+async function loadBatches({ select = null, reset = true } = {}) {
+  state.batches = (await api("GET", "batches")).batches;
+  const keep = select ?? $("iBatchSel").value;
+  $("iBatchSel").innerHTML = state.batches.map((b) => `<option value="${esc(b.batch_id)}">${esc(b.batch_id)} (${KIND[b.kind]})</option>`).join("");
+  if (state.batches.some((b) => b.batch_id === keep)) $("iBatchSel").value = keep;
+  applyBatch({ reset: reset || keep !== $("iBatchSel").value });
+}
+$("iBatchSel").addEventListener("change", () => applyBatch());
+$("iNewBatchBtn").addEventListener("click", () => { $("newBatchForm").classList.toggle("hidden"); $("batchErr").textContent = ""; $("nbId").focus(); });
+$("nbCancel").addEventListener("click", () => $("newBatchForm").classList.add("hidden"));
+$("newBatchForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("batchErr").textContent = "";
+  try {
+    const id = $("nbId").value.trim();
+    await api("POST", "batch_create", { batch_id: id, kind: $("nbKind").value, default_expires_at: $("nbExpires").value ? fromLocalInput($("nbExpires").value) : null, memo: $("nbMemo").value.trim() || null });
+    $("newBatchForm").classList.add("hidden");
+    for (const x of ["nbId", "nbExpires", "nbMemo"]) $(x).value = "";
+    await loadBatches({ select: id });
+  } catch (err) { if (!err.silent) $("batchErr").textContent = err.message; }
+});
 
 async function loadIssueDefaults() {
-  if (state.defaultExpiry) return;
-  state.defaultExpiry = (await api("GET", "issue_defaults")).expires_at;
-  $("iExpires").value = toLocalInput(state.defaultExpiry);
+  if (state.batches) return; // the form is not reloaded under the researcher's hands
+  state.defaultExpiry = state.defaultExpiry ?? (await api("GET", "issue_defaults")).expires_at;
+  await loadBatches();
 }
 $("issueForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("issueErr").textContent = "";
   try {
-    const test = $("iTest").checked;
+    const b = batchById($("iBatchSel").value);
+    if (!b) { $("issueErr").textContent = "배치를 골라 주세요."; return; }
     const r = await api("POST", "issue", {
-      n: Number($("iN").value), batch: $("iBatch").value.trim(), expires: fromLocalInput($("iExpires").value), test,
-      ...(test && { stance: $("iStance").value, modality: $("iModality").value, mode: $("iMode").value, share: $("iShare").checked }), base_url: location.origin,
+      n: Number($("iN").value), batch: b.batch_id, expires: fromLocalInput($("iExpires").value),
+      ...(b.kind !== "main" && { stance: $("iStance").value, modality: $("iModality").value, mode: $("iMode").value }),
+      ...(b.kind === "test" && { share: $("iShare").checked }), base_url: location.origin,
     });
     state.issued = r;
     $("issueNote").textContent = "이 화면을 벗어나면 링크를 다시 볼 수 없습니다";
     $("itable").innerHTML = `<thead><tr><th class="nosort">participant_id</th><th class="nosort">링크</th></tr></thead><tbody>${r.rows.map((x) => `<tr><td>${esc(x.participant_id)}</td><td class="mono">${esc(x.link)}</td></tr>`).join("")}</tbody>`;
     const old = $("csvDl").dataset.url; if (old) URL.revokeObjectURL(old);
     const url = URL.createObjectURL(new Blob([issuedCsv(r.rows)], { type: "text/csv;charset=utf-8" }));
-    Object.assign($("csvDl"), { href: url, download: `links_${$("iBatch").value.trim()}_${new Date().toISOString().slice(0, 10)}.csv` });
+    Object.assign($("csvDl"), { href: url, download: `links_${b.batch_id}_${new Date().toISOString().slice(0, 10)}.csv` });
     $("csvDl").dataset.url = url;
     $("issueResult").classList.remove("hidden");
+    await loadBatches({ reset: false }); // the batch's session count
   } catch (err) { if (!err.silent) $("issueErr").textContent = err.message; }
 });
 $("linksCopy").addEventListener("click", async () => {
@@ -390,8 +437,10 @@ $("linksCopy").addEventListener("click", async () => {
 
 // ===== cells =====
 const cellTitle = (c) => `${STANCE[c.stance]} / ${c.modality}`;
+const clock = (d = new Date()) => d.toLocaleTimeString("en-GB", { hourCycle: "h23", timeZone: "Asia/Seoul" });
 async function loadCells() {
-  const d = await api("GET", "cells");
+  let d;
+  try { d = await api("GET", "cells"); } catch (e) { if (!e.silent) $("cStamp").textContent = `갱신 실패 ${clock()}`; throw e; }
   const get = (st, mo) => d.cells.find((c) => c.stance === st && c.modality === mo);
   const REASON = { abandoned: "이탈", locked: "잠김", invalid: "무효", other: "기타" };
   const box = (c) => {
@@ -409,6 +458,7 @@ async function loadCells() {
     <tr><th>합계</th>${MODALITIES.map((m) => `<td>${tot(sum((c) => c.modality === m))}</td>`).join("")}<td>${tot(sum(() => true))}</td></tr></tbody>`;
   const t = d.totals;
   $("ctotals").innerHTML = `<div class="l1" style="font-variant-numeric:tabular-nums">목표까지 남은 인원 ${t.remaining}명 <span class="muted" style="font-weight:400">· 진행 중이 모두 유효 완료되면 ${t.remaining_if_in_progress_finish}명 · 미배정 슬롯 ${t.unassigned}개</span></div>`;
+  $("cStamp").textContent = `마지막 갱신 ${clock()}`;
   if ($("emergency").open) await loadEmergency();
 }
 $("ctable").addEventListener("click", (e) => {
@@ -579,22 +629,80 @@ $("pExecForm").addEventListener("submit", async (e) => {
 });
 
 // ===== export =====
+// Choose batches -> the sessions of them are listed, all selected; unchecked sessions stay out of the zip (with a reason in the audit log).
+const FLAG = { attention_failed: "주의 확인 실패", answer_short: "짧은 답변", answer_truncated: "중단 제출", injected: "주입", resumed: "재접속", retry_used: "재답변", destroy_pending: "파기 대기", purged: "파기됨" };
+const flagText = (f) => (f.startsWith("locked:") ? `잠금 ${LOCK[f.slice(7)] ?? f.slice(7)}` : FLAG[f] ?? f);
+const xs = { rows: [], picked: new Set(), known: new Set(), chosen: [] };
+const chosenBatches = () => [...document.querySelectorAll("#xBatches input[data-xb]")].filter((c) => c.checked).map((c) => c.dataset.xb);
+const visibleRows = () => xs.rows.filter((r) => (!$("xFStatus").value || r.status === $("xFStatus").value) && (!$("xFMode").value || r.mode === $("xFMode").value));
+
+async function loadExportBatches() {
+  const { batches } = await api("GET", "batches");
+  const was = new Set(xs.chosen);
+  $("xBatches").innerHTML = batches.map((b) => `<label class="inline" style="margin-right:14px"><input type="checkbox" data-xb="${esc(b.batch_id)}"${was.has(b.batch_id) ? " checked" : ""} />${esc(b.batch_id)} <span class="muted">${KIND[b.kind]} · ${b.sessions}</span></label>`).join("") || '<span class="muted">배치가 없습니다</span>';
+  await loadExportList();
+}
+async function loadExportList() {
+  xs.chosen = chosenBatches();
+  $("xErr").textContent = ""; $("xNote").textContent = "";
+  if (!xs.chosen.length) { xs.rows = []; renderExport(); return; }
+  xs.rows = (await api("GET", `export_list?batches=${encodeURIComponent(xs.chosen.join(","))}`)).sessions;
+  for (const r of xs.rows) if (!xs.known.has(r.participant_id)) { xs.known.add(r.participant_id); xs.picked.add(r.participant_id); } // a session seen for the first time starts selected
+  const statuses = [...new Set(xs.rows.map((r) => r.status))];
+  const cur = $("xFStatus").value;
+  $("xFStatus").innerHTML = `<option value="">전체</option>${statuses.map((st) => `<option value="${st}">${esc((STATUS[st] ?? [st])[0])}</option>`).join("")}`;
+  if (statuses.includes(cur)) $("xFStatus").value = cur;
+  renderExport();
+}
+function renderExport() {
+  $("xListBox").classList.toggle("hidden", !xs.chosen.length);
+  const rows = visibleRows();
+  const picked = xs.rows.filter((r) => xs.picked.has(r.participant_id)).length;
+  $("xCount").textContent = `선택 ${picked} / 전체 ${xs.rows.length}${rows.length !== xs.rows.length ? ` · 표시 ${rows.length}` : ""}`;
+  $("xGo").disabled = !picked;
+  $("xtable").innerHTML = `<thead><tr><th class="nosort"></th>${["participant_id", "배치", "상태", "모드", "조건", "완료 시각", "valid", "플래그"].map((h) => `<th class="nosort">${h}</th>`).join("")}</tr></thead><tbody>${
+    rows.map((r) => `<tr class="row" data-xp="${esc(r.participant_id)}"><td><input type="checkbox" data-xp="${esc(r.participant_id)}"${xs.picked.has(r.participant_id) ? " checked" : ""} /></td><td>${esc(r.participant_id)}</td><td>${esc(r.batch_id)}</td><td>${statusBadge(r.status)}</td>
+      <td>${r.mode === "short" ? badge("짧은 모드", "gray") : "전체"}</td><td>${r.stance ? `${esc(STANCE[r.stance])} / ${esc(r.modality)}` : "–"}</td><td>${r.completed_at ? esc(fmt(r.completed_at)) : "–"}</td>
+      <td>${r.valid === null || r.valid === undefined ? "–" : r.valid ? "예" : badge("아니오", "red")}</td><td class="flags">${r.flags.map((f) => badge(flagText(f), f.startsWith("locked") || f === "attention_failed" ? "red" : "gray")).join("")}</td></tr>`).join("")
+    || `<tr><td colspan="9" class="empty">조건에 맞는 세션이 없습니다</td></tr>`}</tbody>`;
+}
+$("xBatches").addEventListener("change", () => loadExportList().catch((e) => { if (!e.silent) $("xErr").textContent = e.message; }));
+$("xFStatus").addEventListener("change", renderExport);
+$("xFMode").addEventListener("change", renderExport);
+$("xAll").addEventListener("click", () => { for (const r of visibleRows()) xs.picked.add(r.participant_id); renderExport(); });
+$("xNone").addEventListener("click", () => { for (const r of visibleRows()) xs.picked.delete(r.participant_id); renderExport(); });
+$("xtable").addEventListener("change", (e) => {
+  const id = e.target.dataset?.xp;
+  if (!id) return;
+  if (e.target.checked) xs.picked.add(id); else xs.picked.delete(id);
+  const picked = xs.rows.filter((r) => xs.picked.has(r.participant_id)).length;
+  $("xCount").textContent = `선택 ${picked} / 전체 ${xs.rows.length}`; $("xGo").disabled = !picked;
+});
+
+// -> the file name; throws with the server's message when the export is refused
+async function exportDownload(reason) {
+  const ids = xs.rows.filter((r) => xs.picked.has(r.participant_id)).map((r) => r.participant_id);
+  const r = await fetch("/api/admin/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ batches: xs.chosen, only: ids.length < xs.rows.length ? ids : null, reason: reason ?? null }) });
+  if (r.status === 401) { showLogin(); throw Object.assign(new Error("login required"), { silent: true }); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+  const blob = await r.blob();
+  const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "")?.[1] || "study1-export.zip";
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  $("xNote").textContent = `${name} · ${kb(blob.size)} · ${ids.length}개 세션`;
+  return name;
+}
 $("xGo").addEventListener("click", async () => {
   $("xErr").textContent = ""; $("xNote").textContent = "";
+  const left = xs.rows.filter((r) => !xs.picked.has(r.participant_id));
+  if (left.length) { // sessions left out: say why, it goes to the audit log
+    await ask({ title: `세션 ${left.length}개를 빼고 내보내기`, text: `빠지는 세션: ${left.slice(0, 8).map((r) => r.participant_id).join(", ")}${left.length > 8 ? " …" : ""}. 사유는 감사 로그에 남습니다.`, ok: "내보내기", run: (v) => exportDownload(v.reason) });
+    return;
+  }
   $("xGo").disabled = true;
-  try {
-    const q = new URLSearchParams({ incomplete: $("xIncomplete").checked ? "1" : "0", test: $("xTest").checked ? "1" : "0", short: $("xShort").checked ? "1" : "0" });
-    const r = await fetch(`/api/admin/export?${q}`);
-    if (r.status === 401) { showLogin(); return; }
-    if (!r.ok) { $("xErr").textContent = (await r.json().catch(() => ({}))).error || `HTTP ${r.status}`; return; }
-    const blob = await r.blob();
-    const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "")?.[1] || "study1-export.zip";
-    const url = URL.createObjectURL(blob);
-    const a = Object.assign(document.createElement("a"), { href: url, download: name });
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    $("xNote").textContent = `${name} · ${kb(blob.size)}`;
-  } finally { $("xGo").disabled = false; }
+  try { await exportDownload(null); } catch (e) { if (!e.silent) $("xErr").textContent = e.message; } finally { $("xGo").disabled = false; }
 });
 
 // ---------- start ----------

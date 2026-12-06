@@ -102,10 +102,10 @@ make_calibration_files <- function(set_path, cfg, private_dir, google = FALSE, s
 
 # Pilot answers for the out-of-sample check: every finished Q2 answer of the export (optionally one batch), written as a rating set
 # (answer id = participant_id) into private/, since it is participant data. -> path of the set json.
-# The pilot runs in short mode; those sessions are in an export only with --include-short (npm run export -- --include-short).
+# The pilot runs in short mode; those sessions are in the export of their batch (npm run export -- --batch <pilot batch>).
 pilot_rating_set <- function(zip_path, private_dir, batch = NULL, stamp = format(Sys.time(), "%Y%m%d-%H%M%S")) {
   t <- read_export(zip_path, c("answers.csv", "sessions.csv"))
-  if (!"mode" %in% names(t$sessions) || !any(t$sessions$mode == "short")) message("이 export에는 짧은 모드 세션이 없습니다. 파일럿 답변은 npm run export -- --include-short 로 내보낸 zip에 들어 있습니다.")
+  if (!"mode" %in% names(t$sessions) || !any(t$sessions$mode == "short")) message("이 export에는 짧은 모드 세션이 없습니다. 파일럿 답변은 파일럿 배치를 npm run export -- --batch <배치> 로 내보낸 zip에 들어 있습니다.")
   a <- t$answers[t$answers$question_id == "q2" & t$answers$status == "done" & nzchar(trimws(t$answers$transcript)), ]
   if (!is.null(batch)) a <- a[a$participant_id %in% t$sessions$participant_id[t$sessions$batch_id == batch], ]
   if (!nrow(a)) stop("export에 완료된 Q2 답변이 없습니다", if (!is.null(batch)) paste0(" (batch ", batch, ")"), ".")

@@ -206,6 +206,13 @@
     .pre { white-space: pre-line; }
     .sentence { font-size: 20px; font-weight: 600; }
     .countdown { font-size: 17px; }
+    /* time left: the number, then a thin grey bar that shrinks with it (no colour change, no blinking near the end) */
+    .timebar { height: 4px; background: #e3e6eb; border-radius: 2px; overflow: hidden; margin: 8px 0 22px; }
+    .timefill { height: 100%; width: 100%; background: #8a93a3; transition: width .25s linear; }
+    @media (prefers-reduced-motion: reduce) { .timefill { transition: none; } }
+    .micblock { margin: 0 0 22px; }
+    .micblock .status { margin-bottom: 8px; }
+    .micblock .meter { margin: 0; }
     .meter { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin: 12px 0; }
     .meterfill { height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
     .spinner { width: 20px; height: 20px; margin: 24px auto 16px; border: 2px solid #e3e6eb; border-top-color: #8a93a3; border-radius: 50%; animation: spin 1s linear infinite; }
@@ -327,7 +334,7 @@
               <p class="muted" data-copy="micNote"></p>
               <div class="controls">
                 <button class="rec primary" id="p-micAction"></button>
-                <button class="primary hidden" id="p-micNext" data-copy="micNext"></button>
+                <button class="primary" id="p-micNext" data-copy="micNext" disabled></button>
               </div>
             </div>
           </div>
@@ -384,18 +391,21 @@
         <div class="muted" id="p-qMessage"></div>
 
         <div class="panel">
+          <!-- the time left (number + a thin bar that shrinks with it) is on top; the microphone level is a separate block below it -->
           <div id="p-think">
             <div class="countdown"><span data-copy="thinkLabel"></span> <span class="rectime" id="p-thinkTime"></span></div>
-            <div class="meter"><div class="meterfill" id="p-thinkBar"></div></div>
+            <div class="timebar"><div class="timefill" id="p-thinkBar"></div></div>
             <div class="controls"><button class="rec primary" id="p-startBtn" data-copy="answerStart"></button></div>
           </div>
           <div class="hidden" id="p-answering">
-            <div class="status live"><span class="dot"></span><span id="p-statusText"></span></div>
-            <div class="meter"><div class="meterfill" id="p-meter"></div></div>
+            <div class="countdown"><span data-copy="answerRemaining"></span> <span class="rectime" id="p-remaining"></span></div>
+            <div class="timebar"><div class="timefill" id="p-answerBar"></div></div>
+            <div class="micblock">
+              <div class="status live"><span class="dot"></span><span id="p-statusText"></span></div>
+              <div class="meter"><div class="meterfill" id="p-meter"></div></div>
+            </div>
             <div class="controls">
               <button class="rec live" id="p-doneBtn" data-copy="answerDone"></button>
-              <span class="rectime" id="p-elapsed">00:00</span>
-              <span class="muted" id="p-answerLimit"></span>
             </div>
           </div>
           <div class="err" id="p-qError"></div>

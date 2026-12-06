@@ -122,7 +122,7 @@ async function payload(s) {
     surveys,
     survey_order: s.survey_order,
     values: await conditionValues(s.id), // earlier answers that later questions quote (OE1 shows both self-ratings)
-    rules: { oe_min_chars: C.OE_MIN_CHARS },
+    rules: { oe_min_chars: C.OE_MIN_CHARS, mic_test_min_chars: C.MIC_TEST_MIN_CHARS },
     audio_upload: C.AUDIO_UPLOAD_ENABLED,
     timing: {
       think_ms: C.THINK_TIME_MS,
@@ -261,6 +261,13 @@ async function declineRoute(req, res, s) {
 
 // ---------- activity ----------
 
+// The device test counts as passed once a microphone attempt recognized enough text (non-whitespace characters).
+async function micTestPassed(sql, sessionId) {
+  const [r] = await sql`SELECT EXISTS (SELECT 1 FROM events WHERE session_id = ${sessionId} AND type = 'mic_test_attempt'
+    AND length(regexp_replace(coalesce(data ->> 'text', ''), '[[:space:]]', '', 'g')) >= ${C.MIC_TEST_MIN_CHARS}) AS ok`;
+  return r.ok;
+}
+
 async function event(req, res, s) {
   const { id, type, question_id = null, client_ts, data = null } = req.body || {};
   if (!UUID_RE.test(id || "")) return res.status(400).json({ error: "id must be a uuid" });
@@ -275,6 +282,7 @@ async function event(req, res, s) {
   }
 
   const sql = db();
+  if (type === "device_test_done" && s.mode !== "short" && !(await micTestPassed(sql, s.id))) return res.status(400).json({ error: COPY.micTestRequired }); // no way past the device test without the microphone test
   const insert = sql`
     INSERT INTO events (id, session_id, type, question_id, client_ts, data)
     VALUES (${id}, ${s.id}, ${type}, ${question_id}, ${client_ts}, ${data ? JSON.stringify(data) : null}::jsonb)
@@ -372,6 +380,7 @@ async function survey(req, res, s) {
   const { phase, block, answers } = req.body || {};
   if (!PHASES.includes(phase)) return res.status(400).json({ error: "unknown survey phase" });
   if (s.mode === "short" && phase !== "mid") return res.status(400).json({ error: "a short-mode session has only the self-rating" });
+  if (phase === "pre" && s.mode !== "short" && !s.is_test && !(await micTestPassed(db(), s.id))) return res.status(400).json({ error: COPY.micTestRequired }); // real sessions: the pre-survey follows the device test
   const blk = findBlock(phase, block);
   const values = blk && blockHasConditional(blk) ? await conditionValues(s.id) : {};
   const { rows, clear, error } = validateBlock(phase, block, answers, s.survey_order?.[phase]?.[block] ?? null, values);

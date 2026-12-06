@@ -80,6 +80,10 @@ export function createHarness() {
       release: () => call("POST", "release", {}),
       event: (type, question_id = null, data) =>
         call("POST", "event", { id: crypto.randomUUID(), type, question_id, client_ts: Date.now(), ...(data && { data }) }),
+      // the microphone test: an attempt that recognized enough text (the server does not let the device test end without one)
+      passMic: () => T.event("mic_test_attempt", null, { attempt: 1, text: "오늘은 하늘이 맑고 바람이 시원하게 붑니다" }),
+      // device test completed the way the page does it: a passing microphone attempt, then [다음]
+      async deviceDone() { await T.passMic(); return T.event("device_test_done"); },
       survey: (phase, block, answers) => call("POST", "survey", { phase, block, answers }),
       segment: (question_id, attempt, seq, text) => call("POST", "segment", { question_id, attempt, seq, text, client_ts: Date.now() }),
       answer: (body) => call("POST", "answer", { question_id: "q2", ...body }),
@@ -108,18 +112,29 @@ export function createHarness() {
 
   // consented tab, ready for the interview part. Real sessions get their cell from the slot sequence, which would make
   // the tests flip between text and voice: the modality is set explicitly (default text) right after consent.
-  async function started(pid, { modality = "text", ...opts } = {}) {
+  // mic: the microphone test counts as passed (a real session cannot submit the pre-survey without it)
+  async function started(pid, { modality = "text", mic = true, ...opts } = {}) {
     const s = await issue(pid, { modality, ...opts });
     const T = tab(s);
     await T.claim();
     const c = await T.consent();
+    if (mic && opts.mode !== "short") await T.passMic();
     await sql`UPDATE sessions SET modality = ${modality} WHERE id = ${s.id}`;
     return { s, T, c };
   }
 
+  // A batch for a test (INSERT; its kind is set even if an earlier run left it). Only batches this harness made are removed again.
+  const batchesMade = [];
+  async function batch(id, kind, { default_expires_at = null } = {}) {
+    const [had] = await sql`SELECT memo FROM batches WHERE batch_id = ${id}`;
+    await sql`INSERT INTO batches (batch_id, kind, default_expires_at, memo) VALUES (${id}, ${kind}, ${default_expires_at}, 'test-harness')
+              ON CONFLICT (batch_id) DO UPDATE SET kind = EXCLUDED.kind, default_expires_at = EXCLUDED.default_expires_at`;
+    if (!had || had.memo === "test-harness") batchesMade.push(id); // new, or left by an earlier run of a test
+  }
   async function cleanup() {
     await removeSessions(created);
     console.log(`cleaned up ${created.length} test session(s)`);
+    if (batchesMade.length) await sql`DELETE FROM batches WHERE batch_id = ANY(${batchesMade}::text[]) AND memo = 'test-harness'`;
   }
 
   // Sessions an earlier run of the same test left behind when it died before its cleanup. `rows` must select only
@@ -151,7 +166,7 @@ export function createHarness() {
     process.exit(failed ? 1 : 0);
   }
 
-  return { sql, created, check, issue, tab, started, cleanup, removeLeftovers, finish };
+  return { sql, created, check, issue, tab, started, batch, cleanup, removeLeftovers, finish };
 }
 
 // A valid answer for every item of a block (attention checks correct unless failChecks). values: item_id -> value

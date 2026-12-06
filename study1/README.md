@@ -71,8 +71,8 @@ researcher's spreadsheet.
 ## /admin (operations screen)
 `/admin`, password `RESEARCHER_PASSWORD` (5 wrong tries per IP in 10 minutes lock the login). No personal data: participant ids,
 token states, conditions, progress. Four views: participants (filters, detail panel with the timeline, expiry extension, resume,
-condition change, payment-form link), issue (same code as `issue-tokens`: `lib/issue.js`; result table + CSV), cells (valid
-completions / target, in progress, returned slots before/after exposure, refill queue; emergency slot adjustments), audit log.
+condition change, payment-form link), issue (same code as `issue-tokens`: `lib/issue.js`; pick a batch or make a new one; result table + CSV), cells (valid
+completions / target, in progress, returned slots before/after exposure, refill queue; emergency slot adjustments; refreshes by itself every 30 s and shows the last refresh time), audit log.
 - Resume works for locked / abandoned sessions that have **not** met the feedback: a new slot is assigned the normal way, the
   pre-survey answers stay, re-answer chance and resume count start over. Locked after the feedback: no resume.
 - Condition change: only active sessions with no answer on file and no exposure. Slot delete: only never-assigned slots.
@@ -84,10 +84,10 @@ completions / target, in progress, returned slots before/after exposure, refill 
 - **파기**: audio, or data of 'destroy'-choice sessions that ended early. The researcher picks the scope (all / one batch / chosen
   sessions), [대상 미리보기] stores a plan (valid 30 minutes), the number of its sessions is typed in, and only that plan's sessions are
   processed (`lib/purge.js`: plan / checkPlan / executePlan). Plan and result go to `audit_log`. Claude Code never calls these routes.
-- **내보내기**: one zip from `lib/export.js`, shared with `npm run export [-- --out file] [--include-incomplete] [--include-test]`:
+- **내보내기**: choose one or more batches, the sessions of them are listed (participant_id, status, mode, condition, completed time, valid, flags) with a status and a mode filter and select all / none; all are selected at first, and a session whose box is unchecked stays out of the zip (a reason is asked for and written to `audit_log` with the participant ids left out). One zip from `lib/export.js`, shared with `npm run export -- --batch W1 [--batch W2] [--only S1-001,S1-004 --reason "…"] [--out file]`:
   sessions.csv, responses_long.csv, responses_wide.csv (raw scores, no reverse coding), answers.csv, events.csv, feedback_timing.csv,
-  feedback_audio.csv (metadata only), codebook.csv, survey_items.json, manifest.json (`export_schema`, filter, survey versions, commit
-  SHAs, rows per file). Default: completed, non-test sessions. CSVs are UTF-8 with BOM. Column names are pinned: change one and raise
+  feedback_audio.csv (metadata only), codebook.csv, survey_items.json, manifest.json (`export_schema`, the chosen `batches`, the exported `participant_ids`, survey versions, commit
+  SHAs, rows per file). Every session of the chosen batches, whatever its status, mode or kind. CSVs are UTF-8 with BOM. Column names are pinned: change one and raise
   `EXPORT_SCHEMA` (`npm run test:unit` fails otherwise). Transcripts may contain proper nouns the participant said.
 - **External API** (for a later Apps Script): `POST /api/external/issue {n, batch_id, expires_at?}` and `POST /api/external/status
   {participant_ids}`; header `X-Admin-Secret` = `ADMIN_API_SECRET` (separate from the login password; unset = API off). Requests with
@@ -102,9 +102,10 @@ the qualitative-coding and STAR-agreement spreadsheet tools and their validation
     npm run db:init                                   # apply lib/schema.sql (idempotent)
     npm run db:reset -- --host <neon endpoint id>     # DROP everything + re-apply (archive first!); main branch: --prod + typed count
     npm run gen-slots -- --host <endpoint> [--seed <hex>]   # once per database; prints + stores the seed; main: --prod + typed count
-    npm run issue-tokens -- --n 5 --batch W1          # CSV participant_id,link to stdout (only copy of the tokens)
-    npm run issue-tokens -- --n 1 --batch W1 --test --stance direct --modality text
-    npm run issue-tokens -- --n 5 --batch P1 --test --stance direct --modality text --mode short   # pilot short mode (below)
+    npm run issue-tokens -- --n 5 --batch W1 [--kind main]   # CSV participant_id,link to stdout (only copy of the tokens); a new batch needs --kind
+    npm run issue-tokens -- --n 1 --batch TEST --kind test --stance direct --modality text [--mode short] [--share]
+    npm run issue-tokens -- --n 5 --batch PILOT --kind pilot --stance direct --modality text [--mode short]   # share link always (below)
+    npm run move-test-sessions                        # Phase 9: lists the test sessions sitting in a main batch (--plan); the researcher moves them with --execute --host <endpoint>
     npm run sweep                                     # expire / abandon now (also done lazily)
     npm run test:assign   # concurrent assignment + return + claim test
     npm run test:flow     # end-to-end participant API test (several LLM calls)
@@ -115,7 +116,7 @@ the qualitative-coding and STAR-agreement spreadsheet tools and their validation
     npm run test:assign-http -- --url https://<preview> [--audio] [--voice]
     npm run test:unit                                 # offline: zip, export column pinning, personal-field check, external API gate
     npm run test:data                                 # voice check, purge, export, external API (test branch)
-    npm run export [-- --include-incomplete --include-test --include-short]   # zip of the data (read-only)
+    npm run export -- --batch W1 [--batch …] [--only <participant ids> --reason "…"]   # zip of the data (read-only)
     npm run test:safety                               # guards: tests refuse off the test branch, purge only from a plan
     npm run purge-audio -- --plan                     # list the sessions whose audio would go ([--batch W1] [--include-test]; writes purge-plans/)
     npm run purge-withdrawn -- --plan                 # list the 'destroy'-choice sessions that ended early whose data would go
@@ -139,12 +140,26 @@ Purging has no "everything that qualifies" mode: `--plan` writes the list (sessi
 The purge scripts never run automatically. Blob access from a local machine needs the store's
 connection to include the Development environment (OIDC), or a `BLOB_READ_WRITE_TOKEN`.
 
+### Batches (Phase 9)
+Every link belongs to a batch (`batches`: id, kind, default expiry, memo; `lib/batches.js`). The kind decides what can be issued into it,
+and the server enforces it for /admin, the CLI and the external API alike:
+
+| kind | sessions | condition | mode | share link |
+|---|---|---|---|---|
+| `main` | real (`is_test` false, S1-), slots assign the condition | not settable | full only | never |
+| `pilot` | test (T1-) | stance + modality at issue | full or short, per issue | always |
+| `test` | test (T1-) | stance + modality at issue | full or short, per issue | optional |
+
+The external API accepts `main` batches only (it cannot make batches). Existing batches are created from their sessions by
+`npm run db:init` (TEST -> test, W<n> or a real session -> main, P* or short sessions -> pilot, else test); test sessions that sit in a
+main batch are listed by `npm run move-test-sessions` and moved to the TEST batch by the researcher (`--execute`).
+
 ### Pilot short mode
-A test link issued with `--mode short` (or 모드 = 짧은 모드 on /admin's issue screen) runs answering instructions → question →
+A test or pilot session issued with mode short (the 모드 select on /admin's issue screen, `--mode short`) runs answering instructions → question →
 self-rating → feedback → end: no consent screen, device test, pre-survey, notice, scenario, post-survey or debriefing.
-`sessions.mode` is set at issuance only; the server refuses it for real sessions (lib/issue.js), the database refuses it
-too (`mode = 'full' OR is_test`), and the short-mode routes check it again. Short-mode sessions stay out of an export
-unless `--include-short` (/admin: 짧은 모드 포함) is given; `Rscript analysis/coding.R calib-pilot --export <zip>` reads
+`sessions.mode` is set at issuance only; the server refuses it in a main batch (lib/issue.js), the database refuses it
+too (`mode = 'full' OR is_test`), and the short-mode routes check it again. Short-mode sessions are exported like any other: choose their
+batch (the mode filter on the export screen narrows the list); `Rscript analysis/coding.R calib-pilot --export <zip>` reads
 such a zip for the out-of-sample rubric check.
 
 ### Before the main study

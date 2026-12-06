@@ -128,6 +128,14 @@ try {
   check("question id refused on a non-question event", (await A.event("tab_visible", "q2", { stage: "x" })).code === 400);
   check("oversized event data refused", (await A.event("tab_hidden", null, { stage: "x".repeat(3000) })).code === 400);
   check("in_progress after the first activity", (await sql`SELECT status FROM sessions WHERE id = ${s.id}`)[0].status === "in_progress");
+  const stageNow = async () => (await sql`SELECT current_stage FROM sessions WHERE id = ${s.id}`)[0].current_stage;
+  const early = await A.event("device_test_done"); // the only attempt so far recognized 8 characters
+  check("device_test_done without a passing microphone attempt (8 characters, the minimum is 10) is refused and the stage stays", early.code === 400 && (await stageNow()) === "device_test");
+  await A.event("mic_test_attempt", null, { attempt: 2, text: "          \n  " });
+  check("... whitespace does not count", (await A.event("device_test_done")).code === 400);
+  const rejectedSurvey = await A.survey("pre", SURVEY.pre[0].block, fill(SURVEY.pre[0]));
+  check("a real session cannot submit the pre-survey before the microphone test is passed", rejectedSurvey.code === 400 && /마이크/.test(rejectedSurvey.error));
+  await A.event("mic_test_attempt", null, { attempt: 3, text: "오늘은 하늘이 맑고 바람이 시원하게 붑니다" });
   await A.event("device_test_done");
   check("device_test_done -> pre_survey", (await sql`SELECT current_stage FROM sessions WHERE id = ${s.id}`)[0].current_stage === "pre_survey");
 
@@ -516,21 +524,22 @@ try {
     const TS = tab(ts); await TS.claim();
     check("short: a full-mode test session cannot either", (await TS.start()).code === 403);
     let issueErr = null;
-    try { await issueTokens({ n: 1, batch: "TFX", test: false, mode: "short" }); } catch (e) { issueErr = e; }
-    check("short: issuing a real short-mode link is refused", issueErr?.status === 400);
+    await H.batch("TFXM", "main");
+    try { await issueTokens({ n: 1, batch: "TFXM", mode: "short" }); } catch (e) { issueErr = e; }
+    check("short: issuing a short-mode link into a main batch is refused", issueErr?.status === 400 && (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id = 'TFXM'`)[0].n === 0);
     let dbErr = null;
     try { await sql`UPDATE sessions SET mode = 'short' WHERE id = ${rs.id}`; } catch (e) { dbErr = e; }
     check("short: the database refuses short mode on a real session", dbErr !== null && (await sql`SELECT mode FROM sessions WHERE id = ${rs.id}`)[0].mode === "full");
     dbErr = null;
     try { await sql`UPDATE sessions SET is_test = false WHERE id = ${sh.id}`; } catch (e) { dbErr = e; }
     check("short: a short-mode session cannot be turned into a real one", dbErr !== null);
-    // export: left out by default and by include_test, in with include_short
+    // export: the chosen batch brings every session of it; `only` narrows it to the listed participants
     const pidsOf = (x) => x.files["sessions.csv"];
-    const exDefault = await buildExport({ includeIncomplete: true, includeTest: true });
-    const exShort = await buildExport({ includeShort: true });
-    check("short: export leaves short-mode sessions out by default (also with include_test)", !pidsOf(await buildExport()).includes("TF-SH1") && !pidsOf(exDefault).includes("TF-SH1") && pidsOf(exDefault).includes("TF-SH3"));
-    check("short: include_short brings them in, marked mode short, with their answer", pidsOf(exShort).includes("TF-SH1,TEST,true,short,") && exShort.files["answers.csv"].includes("TF-SH1,q2,")
-      && exShort.manifest.filter.include_short === true && !pidsOf(exShort).includes("TF-SH3"));
+    const exAll = await buildExport({ batches: ["TEST"] });
+    const exOnly = await buildExport({ batches: ["TEST"], only: ["TF-SH1"] });
+    check("short: the export of a batch holds its short-mode sessions (marked mode short, with their answer) next to the others", pidsOf(exAll).includes("TF-SH1,TEST,true,short,") && exAll.files["answers.csv"].includes("TF-SH1,q2,") && pidsOf(exAll).includes("TF-SH3"));
+    check("export: `only` keeps the listed sessions; the manifest names the batches and the exported participant ids, nothing else",
+      pidsOf(exOnly).includes("TF-SH1") && !pidsOf(exOnly).includes("TF-SH3") && exOnly.manifest.participant_ids.join() === "TF-SH1" && exOnly.manifest.batches.join() === "TEST" && !("filter" in exOnly.manifest));
   }
 
   // ---------- 12. audio upload -> verified -> purge (needs Blob credentials) ----------

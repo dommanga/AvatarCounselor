@@ -201,7 +201,7 @@ invisible(file.copy(file.path(repo, "codebook.csv"), file.path(tmp, "codebook.cs
 invisible(file.copy(file.path(repo, "survey_items.json"), file.path(tmp, "survey_items.json")))
 files_meta <- lapply(names(counts), function(f) list(rows = counts[[f]], columns = if (f == "responses_wide.csv") names(wide) else schema$files[[f]]))
 names(files_meta) <- names(counts); files_meta[["codebook.csv"]] <- list(); files_meta[["survey_items.json"]] <- list()
-manifest <- list(export_schema = schema$export_schema, exported_at = iso(as.numeric(Sys.time()) * 1000), filter = list(include_incomplete = TRUE, include_test = TRUE),
+manifest <- list(export_schema = schema$export_schema, exported_at = iso(as.numeric(Sys.time()) * 1000), batches = list("SIM"), participant_ids = as.list(sess$participant_id),
                  survey_versions = list(version), codebook_survey_version = version, commit_sha = list("simcommit"), exporter_commit_sha = NULL, files = files_meta, notes = "SIMULATED DATA (analysis/sim)")
 writeLines(jsonlite::toJSON(manifest, auto_unbox = TRUE, pretty = TRUE, null = "null"), file.path(tmp, "manifest.json"))
 if (file.exists(out_zip)) file.remove(out_zip)

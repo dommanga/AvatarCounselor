@@ -1,6 +1,7 @@
 // Device test: speaker (a soft chime that repeats until stopped; a play / stop icon button and a level bar that follows
 // the actual output; going on is possible after the first play, stopping is optional) then microphone (permission, then
-// read a fixed sentence aloud and see what the recognizer heard; retry without limit). Logged: speaker starts and
+// read a fixed sentence aloud and see what the recognizer heard; retry without limit; [다음] only after an attempt recognized at
+// least minChars() non-whitespace characters, the server refuses to go on without such an attempt too). Logged: speaker starts and
 // stops with how long the tone played, and for every mic attempt its number and the recognized text.
 // Not tied to the answer re-answer chance.
 
@@ -28,11 +29,13 @@ function chime(ctx, out) {
   }
 }
 
-export function createDeviceTest({ $, client, onDone }) {
+export function createDeviceTest({ $, client, onDone, minChars }) {
   const show = (id, on) => $(id).classList.toggle("hidden", !on);
   let starts = 0, stops = 0, attempts = 0, lastText = "", listening = false, stt = null, flushTimer = null;
   let ctx = null, master = null, tone = null, toneStartedAt = 0; // tone: the repeat timer while the chime plays
   let analyser = null, levelFrame = 0, level = 0;
+  let micPassed = false; // an attempt with enough recognized text happened (stays true: the server has the record)
+  const enough = (text) => [...text].filter((c) => !/\s/.test(c)).length >= minChars();
 
   const playing = () => tone !== null;
 
@@ -129,6 +132,7 @@ export function createDeviceTest({ $, client, onDone }) {
     $("p-micAction").textContent = attempts > 0 ? COPY.micRetry : COPY.micStart;
     $("p-micAction").classList.remove("live");
     $("p-micAction").disabled = false;
+    $("p-micNext").disabled = !micPassed;
   }
 
   function finish() {
@@ -143,7 +147,9 @@ export function createDeviceTest({ $, client, onDone }) {
     $("p-micAction").textContent = COPY.micRetry;
     $("p-micAction").classList.remove("live");
     $("p-micAction").disabled = false;
-    show("p-micNext", !!text);
+    if (enough(text)) micPassed = true;
+    else if (text) $("p-micStatus").textContent = COPY.micTooShort;
+    $("p-micNext").disabled = !micPassed;
   }
 
   $("p-micAction").addEventListener("click", () => {
@@ -159,7 +165,6 @@ export function createDeviceTest({ $, client, onDone }) {
     };
     stt.onError = (code) => { $("p-micStatus").textContent = COPY.micSttError(code); };
     stt.onStop = finish;
-    show("p-micNext", false);
     lastText = "";
     $("p-micResult").innerHTML = `<span class="placeholder">${COPY.micResult}</span>`;
     if (!stt.start()) { $("p-micStatus").textContent = COPY.micSttError("start"); return; }
@@ -169,8 +174,11 @@ export function createDeviceTest({ $, client, onDone }) {
     $("p-micStatus").innerHTML = richText(COPY.micListening);
   });
 
-  $("p-micNext").addEventListener("click", () => {
+  $("p-micNext").addEventListener("click", async () => {
+    if (!micPassed) return; // never without a passed microphone test
+    $("p-micNext").disabled = true;
     client.log("device_test_done");
+    await client.drainEvents(5000); // the attempt and this event reach the server first: it checks the attempt before the pre-survey can be saved
     onDone();
   });
 

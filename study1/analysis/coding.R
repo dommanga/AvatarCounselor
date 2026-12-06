@@ -6,7 +6,7 @@
 #   Rscript analysis/coding.R calib-make [--google] [--rubric v3] [--seed 7101]   prompt calibration sheet (Phase 7b-1): the 10 Q2 answers in experiment/calibration/q2_rating_set.json;
 #                                                                 --rubric v3 adds experiment/calibration/rubric_v3.csv as the first tab (checked against experiment/prompts/v3/stage1.md)
 #   Rscript analysis/coding.R calib-pilot --export <zip> [--batch <id>] [--google] [--rubric v3]   the same sheet for the pilot's Q2 answers (out-of-sample check, experiment/calibration/out_of_sample_plan.md)
-#       (<zip>: npm run export -- --include-short, which adds the pilot's short-mode sessions)
+#       (<zip>: npm run export -- --batch <the pilot batch>, which holds the pilot's short-mode sessions)
 #   Rscript analysis/coding.R calib-read --sheet <xlsx|url> --key analysis/private/calib-<time>/calib_key.csv --out experiment/calibration/researcher_ratings.csv
 #   Rscript analysis/coding.R star-read --sheets <rater1.xlsx|url>[,<rater2>] --key analysis/private/star-<time>/star_key.csv --export <zip>
 args <- commandArgs(trailingOnly = TRUE)

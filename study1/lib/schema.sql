@@ -275,3 +275,25 @@ CREATE TABLE IF NOT EXISTS purge_plans (
   executed_at timestamptz,
   result      jsonb
 );
+
+-- Batches (Phase 9): every issued link belongs to one. The kind decides what may be issued into it (lib/batches.js):
+--   main  = real participants (slots, full mode only, no preset condition, no share link)
+--   pilot = test sessions for outside testers (condition and mode chosen per issue, share link always)
+--   test  = test sessions of the researcher (condition and mode chosen per issue, share link optional)
+-- Batches that already have sessions are created from them: TEST -> test; W<n> or any real session -> main; P* or short sessions -> pilot; else test.
+CREATE TABLE IF NOT EXISTS batches (
+  batch_id           text PRIMARY KEY CHECK (batch_id ~ '^[A-Za-z0-9_-]{1,16}$'),
+  kind               text NOT NULL CHECK (kind IN ('main', 'pilot', 'test')),
+  default_expires_at timestamptz,
+  memo               text,
+  created_at         timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO batches (batch_id, kind, memo)
+SELECT batch_id,
+       CASE WHEN batch_id = 'TEST' THEN 'test'
+            WHEN bool_or(NOT is_test) OR batch_id ~ '^W[0-9]+$' THEN 'main'
+            WHEN bool_or(mode = 'short') OR batch_id ~* '^P' THEN 'pilot'
+            ELSE 'test' END,
+       'created from the sessions already in it (Phase 9)'
+FROM sessions GROUP BY batch_id
+ON CONFLICT (batch_id) DO NOTHING;

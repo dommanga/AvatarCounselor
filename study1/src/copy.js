@@ -77,6 +77,8 @@ export const COPY = {
   micResult: "인식 결과",
   micEmpty: "인식된 내용이 없습니다. 마이크 상태를 확인한 뒤 다시 시도해 주세요.",
   micNext: "다음",
+  micTooShort: "인식된 내용이 너무 짧습니다. 문장 전체를 또렷하게 읽은 뒤 다시 시도해 주세요.",
+  micTestRequired: "마이크 테스트를 먼저 마쳐 주세요. 문장을 소리 내어 읽고 인식 결과가 나와야 다음으로 넘어갈 수 있습니다.",
   micSttError: (code) => `인식 오류: ${code}`,
   micStuck: "계속 인식되지 않으면 연구자에게 문의해 주세요.",
 
@@ -126,8 +128,7 @@ export const COPY = {
   answerStart: "답변 시작",
   answerStarting: "마이크를 준비하는 중…",
   answeringStatus: "듣고 있습니다… 답변이 끝나면 **답변 완료**를 눌러 주세요.",
-  answerElapsed: "경과 시간",
-  answerLimit: (answerMs) => `최대 ${formatDuration(answerMs)}`,
+  answerRemaining: "남은 답변 시간",
   answerDone: "답변 완료",
   answerFinishing: "답변을 정리하는 중…",
   micFail: "마이크를 시작하지 못했습니다. 마이크 권한과 연결을 확인한 뒤 다시 시도해 주세요.",

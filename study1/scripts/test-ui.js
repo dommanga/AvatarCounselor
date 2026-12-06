@@ -41,9 +41,11 @@ const { missingCopyKeys } = await import("./check-copy.js");
 
 const H = createHarness();
 const { sql, check } = H;
+const UI_BATCHES = ["UIAM", "UIAP", "UIAT"]; // batches this test creates through /admin
+await sql`DELETE FROM batches WHERE batch_id = ANY(${UI_BATCHES}::text[])`;
 // This test's own participant ids (UI-*, UIA-*, harness batch TEST) and the links it issues through /admin (batch UIAT).
 // A run that died before its cleanup leaves them behind, and a rerun would collide with them: remove those first.
-await H.removeLeftovers(await sql`SELECT id, participant_id FROM sessions WHERE (participant_id ~ '^UIA?-' AND batch_id = 'TEST') OR batch_id = 'UIAT'`);
+await H.removeLeftovers(await sql`SELECT id, participant_id FROM sessions WHERE (participant_id ~ '^UIA?-' AND batch_id = 'TEST') OR batch_id IN ('UIAT', 'UIAM')`);
 const haveBlob = !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
 let ttsRequests = 0; // ElevenLabs requests made by the handler in this process
 const realFetch = globalThis.fetch;
@@ -171,7 +173,7 @@ const STUB = `(() => {
       this._t = setInterval(() => {
         this._life++;
         const ans = (() => { const el = document.getElementById("p-answering"); return !!el && !el.classList.contains("hidden"); })();
-        const text = !ans ? "오늘은 하늘이 맑고 바람이 시원하게 붑니다" : "제가 이끌어서 끝까지 해낸 동아리 행사 기획 경험을 말씀드리겠습니다 " + (++window.__segCount);
+        const text = !ans ? (window.__micText || "오늘은 하늘이 맑고 바람이 시원하게 붑니다") : "제가 이끌어서 끝까지 해낸 동아리 행사 기획 경험을 말씀드리겠습니다 " + (++window.__segCount);
         const r = [{ transcript: text }]; r.isFinal = true;
         this.onresult && this.onresult({ resultIndex: 0, results: [r] });
         if (ans && this._life === 3 && !window.__ended) { window.__ended = true; clearInterval(this._t); this._running = false; this.onend && this.onend(); } // the browser ends recognition on silence
@@ -310,7 +312,7 @@ async function openAndAnswer(session, extraScripts = []) {
 // a consented session in the text condition, moved up to the scenario stage and handed over to a new page
 async function textSessionAtScenario(pid) {
   const x = await H.started(pid, { modality: "text" });
-  for (const t of ["device_test_done", "survey_pre_submitted", "notice_confirmed", "scenario_shown"]) await x.T.event(t);
+  for (const t of ["device_test_done", "survey_pre_submitted", "notice_confirmed", "scenario_shown"]) await x.T.event(t); // (H.started has passed the microphone test)
   await x.T.release();
   return x;
 }
@@ -378,9 +380,22 @@ async function toQuestion(p, token, sessionId) {
   await p.click("p-micAllow");
   await p.waitFor(`!document.getElementById("p-micTest").classList.contains("hidden")`, 8000, "mic test panel");
   await shot(p, "device-mic");
+  // [다음] is there but off until an attempt recognizes at least MIC_TEST_MIN_CHARS non-whitespace characters; retrying is unlimited
+  const micNext = () => p.ev(`({ shown: !document.getElementById("p-micNext").classList.contains("hidden"), disabled: document.getElementById("p-micNext").disabled })`);
+  const micBefore = await micNext();
+  check("microphone test: [다음] is shown but disabled before any attempt", micBefore.shown && micBefore.disabled);
+  await p.ev(`window.__micText = "하늘 맑"`); // 3 characters without spaces
   await p.click("p-micAction"); await sleep(1600); await p.click("p-micAction");
-  await p.waitFor(`!document.getElementById("p-micNext").classList.contains("hidden")`, 8000, "mic result");
+  await p.waitFor(`document.getElementById("p-micAction").textContent === ${JSON.stringify(COPY.micRetry)} && !document.getElementById("p-micAction").disabled`, 8000, "short mic result");
+  await p.ev(`document.getElementById("p-micNext").click()`); // a click on a disabled button does nothing
+  await sleep(600);
+  const tooShort = { next: await micNext(), status: await p.ev(`document.getElementById("p-micStatus").textContent`), done: (await sql`SELECT count(*)::int AS n FROM events WHERE session_id = ${sessionId} AND type = 'device_test_done'`)[0].n };
+  check("microphone test: a result under the minimum keeps [다음] disabled and says so; nothing goes on", tooShort.next.disabled && tooShort.status === COPY.micTooShort && tooShort.done === 0, JSON.stringify(tooShort));
+  await p.ev(`window.__micText = undefined`);
+  await p.click("p-micAction"); await sleep(1600); await p.click("p-micAction"); // the retry, as often as needed
+  await p.waitFor(`!document.getElementById("p-micNext").disabled`, 8000, "mic result");
   const micText = await p.ev(`document.getElementById("p-micResult").textContent`);
+  check("microphone test: after a result of enough characters [다음] is enabled", !(await micNext()).disabled && [...micText].filter((c) => !/\s/.test(c)).length >= 10);
   await p.click("p-micNext");
   return micText;
 }
@@ -467,13 +482,43 @@ try {
     // issue (test links: no slot, T1- numbers)
     await pa.ev(`location.hash = "#issue"`);
     await pa.waitFor(pa.screen("v-issue"), 5000, "issue view");
-    await setVal("iN", "2"); await setVal("iBatch", "UIAT");
-    await pa.ev(`(() => { const c = document.getElementById("iTest"); c.checked = true; c.dispatchEvent(new Event("change")); })()`);
+    await pa.waitFor(`document.querySelectorAll("#iBatchSel option").length >= 0 && !!document.getElementById("iBatchInfo").textContent`, 10000, "batch list");
+    check("admin: the issue form has a batch dropdown and no 테스트 checkbox any more (the batch kind decides)", await pa.ev(`!document.getElementById("iTest") && !document.getElementById("iBatch") && document.getElementById("iBatchSel").tagName === "SELECT"`));
+    // new batches through the form, one per kind; the inputs that show follow the kind
+    const newBatch = async (id, kind) => {
+      await pa.ev(`document.getElementById("newBatchForm").classList.contains("hidden") && document.getElementById("iNewBatchBtn").click()`);
+      await setVal("nbId", id); await setVal("nbKind", kind);
+      await pa.ev(`document.getElementById("newBatchForm").requestSubmit()`);
+      await pa.waitFor(`document.getElementById("iBatchSel").value === ${JSON.stringify(id)}`, 10000, `batch ${id} selected`);
+    };
+    const fieldsShown = () => pa.ev(`({ preset: [...document.querySelectorAll(".presetonly")].every((e) => !e.classList.contains("hidden")), none: [...document.querySelectorAll(".presetonly")].every((e) => e.classList.contains("hidden")),
+      shareopt: !document.querySelector(".shareopt").classList.contains("hidden"), shareauto: !document.querySelector(".shareauto").classList.contains("hidden") })`);
+    await newBatch("UIAM", "main"); const fm = await fieldsShown();
+    await newBatch("UIAP", "pilot"); const fp = await fieldsShown();
+    await newBatch("UIAT", "test"); const ft = await fieldsShown();
+    check("admin: new batch (id, kind): main shows the count only; pilot shows stance, modality, mode and says the share link is always used; test shows them with an optional share link",
+      fm.none && !fm.shareopt && !fm.shareauto && fp.preset && !fp.shareopt && fp.shareauto && ft.preset && ft.shareopt && !ft.shareauto, JSON.stringify({ fm, fp, ft }));
+    await pa.ev(`document.getElementById("iNewBatchBtn").click()`);
+    await setVal("nbId", "UIAT"); await pa.ev(`document.getElementById("newBatchForm").requestSubmit()`);
+    await pa.waitFor(`document.getElementById("batchErr").textContent.length > 0`, 10000, "duplicate batch error");
+    check("admin: a duplicate batch id is refused in the form", await pa.ev(`/이미 있는/.test(document.getElementById("batchErr").textContent)`));
+    await pa.ev(`document.getElementById("nbCancel").click()`);
+    check("admin: the dropdown lists the batches with their kind", await pa.ev(`[...document.getElementById("iBatchSel").options].map((o) => o.textContent).filter((t) => /^UIA[MPT] /.test(t)).sort().join("|")`) === "UIAM (본 실험)|UIAP (파일럿)|UIAT (테스트)");
+    // main: S1- numbers, no condition
+    await setVal("iBatchSel", "UIAM"); await setVal("iN", "1");
+    await pa.ev(`document.getElementById("issueForm").requestSubmit()`);
+    await pa.waitFor(`document.querySelectorAll("#itable tbody tr").length === 1`, 15000, "issued main row");
+    const mainRow = await pa.ev(`[...document.querySelectorAll("#itable tbody tr td")].map((td) => td.textContent)`);
+    check("admin: issuing into a main batch gives an S1- id and a /s/ link", /^S1-\d{3}$/.test(mainRow[0]) && /\/s\/[\w-]{20,}$/.test(mainRow[1]));
+    // test: T1- numbers, condition preset
+    await setVal("iBatchSel", "UIAT"); await setVal("iN", "2");
     await pa.ev(`document.getElementById("issueForm").requestSubmit()`);
     await pa.waitFor(`document.querySelectorAll("#itable tbody tr").length === 2`, 15000, "issued rows");
     const issuedRows = await pa.ev(`[...document.querySelectorAll("#itable tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent))`);
-    for (const r of await sql`SELECT id FROM sessions WHERE batch_id = 'UIAT'`) H.created.push(r.id);
+    for (const r of await sql`SELECT id FROM sessions WHERE batch_id IN ('UIAT', 'UIAM')`) H.created.push(r.id);
     check("admin: issue form -> result table with T1- ids and /s/ links", issuedRows.every(([id, link]) => /^T1-\d{3}$/.test(id) && /\/s\/[\w-]{20,}$/.test(link)));
+    await pa.waitFor(`/세션 2개/.test(document.getElementById("iBatchInfo").textContent)`, 10000, "session count of the batch");
+    check("admin: the batch's session count updates after issuing", true);
     const csvText = await pa.ev(`fetch(document.getElementById("csvDl").href).then((r) => r.text())`);
     check("admin: CSV download matches the table", csvText.split(/\r?\n/)[0] === "participant_id,link" && issuedRows.every(([id, link]) => csvText.includes(`${id},${link}`)));
     await pa.click("linksCopy");
@@ -487,6 +532,27 @@ try {
     check("admin: remaining line present, emergency section folded", await pa.ev(`/목표까지 남은 인원/.test(document.getElementById("ctotals").textContent) && !document.getElementById("emergency").open`));
     await pa.ev(`document.getElementById("emergency").open = true`);
     await pa.waitFor(`document.querySelectorAll("#utable tbody tr").length > 0`, 10000, "emergency tables");
+    const stamp0 = await pa.ev(`({ t: document.getElementById("cStamp").textContent, ms: window.__adminRefreshMs })`);
+    check("admin: the cells view shows when it was last refreshed (small, HH:MM:SS) and the automatic refresh is every 30 s", /^마지막 갱신 \d{2}:\d{2}:\d{2}$/.test(stamp0.t) && stamp0.ms === 30000, JSON.stringify(stamp0));
+    {
+      // automatic refresh: a page with a short interval sees a change made in the database without any click
+      const pc = await newPage();
+      await pc.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__refreshMs = 1500;" });
+      await pc.send("Page.navigate", { url: `http://localhost:${PORT}/admin#cells` });
+      await pc.waitFor(`${pc.screen("login")} || ${pc.screen("app")}`, 10000, "app or login (refresh page)"); // the login cookie of the first admin page is shared
+      if (await pc.ev(pc.screen("login"))) await pc.ev(`(() => { const el = document.getElementById("pw"); el.value = ${JSON.stringify(process.env.RESEARCHER_PASSWORD)}; document.getElementById("loginForm").requestSubmit(); })()`);
+      await pc.waitFor(`document.querySelectorAll("#ctable tbody tr").length === 4 && /마지막 갱신/.test(document.getElementById("cStamp").textContent)`, 15000, "cells (refresh page)");
+      const inProgOf = () => pc.ev(`document.querySelector("#ctable tbody tr:last-child td:last-child .l").textContent`);
+      const [stampA, progA] = [await pc.ev(`document.getElementById("cStamp").textContent`), await inProgOf()];
+      const R = await H.started("UIA-R1"); // a real session in progress: one more in the cell table
+      await sql`UPDATE sessions SET status = 'in_progress' WHERE id = ${R.s.id}`;
+      await pc.waitFor(`document.querySelector("#ctable tbody tr:last-child td:last-child .l").textContent !== ${JSON.stringify(progA)}`, 12000, "the cell table refreshed by itself");
+      const stampB = await pc.ev(`document.getElementById("cStamp").textContent`);
+      check("admin: the cells view refreshes by itself (a database change shows up, the last-refreshed time moves on)", stampA !== stampB && (await inProgOf()) !== progA, `${stampA} -> ${stampB}, ${progA} -> ${await inProgOf()}`);
+      pc.close();
+      await pa.send("Page.bringToFront"); // the other admin page is the one in front again (a background page does not play audio in the checks below)
+      await sql`DELETE FROM admin_login_failures WHERE ts >= ${adminStart} AND ip = 'unknown'`;
+    }
     // audit
     await pa.ev(`location.hash = "#audit"`);
     await pa.waitFor(`document.querySelectorAll("#atable tbody tr").length > 0`, 10000, "audit rows");
@@ -578,10 +644,38 @@ try {
     await pa.ev(`location.hash = "#export"`);
     await pa.waitFor(pa.screen("v-export"), 5000, "export view");
     check("export: the proper-noun notice is on the screen", await pa.ev(`/고유명사/.test(document.getElementById("v-export").textContent)`));
+    await pa.waitFor(`document.querySelectorAll("#xBatches input[data-xb]").length > 0`, 10000, "export batches");
+    check("export: the 미완료 / 테스트 / 짧은 모드 checkboxes are gone; batch checkboxes, status and mode filters and select all / none take their place",
+      await pa.ev(`!document.getElementById("xIncomplete") && !document.getElementById("xTest") && !document.getElementById("xShort") && !!document.getElementById("xFStatus") && !!document.getElementById("xFMode") && !!document.getElementById("xAll") && !!document.getElementById("xNone")`));
+    check("export: no list and no export button until a batch is chosen", await pa.ev(`document.getElementById("xListBox").classList.contains("hidden") && document.getElementById("xGo").disabled`));
+    await pa.ev(`document.querySelector('#xBatches input[data-xb="UIAT"]').click()`);
+    await pa.waitFor(`document.querySelectorAll("#xtable tbody tr.row").length === 2`, 10000, "export list");
+    const xl = await pa.ev(`({ head: [...document.querySelectorAll("#xtable thead th")].map((t) => t.textContent).join("|"), checked: [...document.querySelectorAll("#xtable input[data-xp]")].every((c) => c.checked), count: document.getElementById("xCount").textContent })`);
+    check("export: the sessions of the chosen batch are listed (participant_id, status, mode, condition, completed time, valid, flags), all selected", xl.head === "|participant_id|배치|상태|모드|조건|완료 시각|valid|플래그" && xl.checked && /선택 2 \/ 전체 2/.test(xl.count), JSON.stringify(xl));
+    await setVal("xFMode", "short");
+    check("export: the mode filter narrows the list (the two sessions are full mode); the selection count stays", await pa.ev(`document.querySelectorAll("#xtable tbody tr.row").length === 0 && /선택 2 \\/ 전체 2/.test(document.getElementById("xCount").textContent)`));
+    await setVal("xFMode", "");
+    await pa.click("xNone");
+    check("export: select none / select all", await pa.ev(`document.getElementById("xGo").disabled && /선택 0/.test(document.getElementById("xCount").textContent)`));
+    await pa.click("xAll");
+    await pa.ev(`document.querySelector('#xtable input[data-xp]').click()`); // leave one session out
+    check("export: unchecking a session lowers the selected count", await pa.ev(`/선택 1 \\/ 전체 2/.test(document.getElementById("xCount").textContent) && !document.getElementById("xGo").disabled`));
     await pa.click("xGo");
-    await pa.waitFor(`/\.zip/.test(document.getElementById("xNote").textContent) || document.getElementById("xErr").textContent.length > 0`, 30000, "export download");
-    check("export: the button downloads a zip", await pa.ev(`/study1-export-.*\.zip/.test(document.getElementById("xNote").textContent) && document.getElementById("xErr").textContent === ""`));
-    check("export: the endpoint returns a zip (PK header) as an attachment", await pa.ev(`fetch("/api/admin/export?incomplete=1&test=1").then(async (r) => { const b = new Uint8Array(await r.arrayBuffer()); return b[0] === 0x50 && b[1] === 0x4b && /attachment/.test(r.headers.get("content-disposition")); })`));
+    await pa.waitFor(`document.getElementById("dlg").open`, 5000, "reason dialog");
+    check("export: with a session left out the button asks for a reason first", await pa.ev(`!document.getElementById("dlgReasonRow").classList.contains("hidden") && /빠지는 세션/.test(document.getElementById("dlgText").textContent)`));
+    await pa.ev(`document.getElementById("dlgForm").requestSubmit()`);
+    check("export: an empty reason is refused, the dialog stays", await pa.ev(`document.getElementById("dlg").open && document.getElementById("dlgErr").textContent.length > 0`));
+    await setVal("dlgReason", "UI 테스트: 한 세션 제외");
+    await pa.ev(`document.getElementById("dlgForm").requestSubmit()`);
+    await pa.waitFor(`!document.getElementById("dlg").open && /\\.zip/.test(document.getElementById("xNote").textContent)`, 30000, "export download");
+    check("export: the zip downloads with the reason given (1 session)", await pa.ev(`/study1-export-.*\\.zip.*1개 세션/.test(document.getElementById("xNote").textContent)`));
+    const [xa] = await sql`SELECT detail FROM audit_log WHERE action = 'exported' AND detail ->> 'excluded_reason' = 'UI 테스트: 한 세션 제외' ORDER BY id DESC LIMIT 1`;
+    check("export: the audit log has the batch, the session left out and the reason", xa?.detail.batches.join() === "UIAT" && xa.detail.excluded.length === 1 && xa.detail.sessions === 1);
+    await pa.click("xAll");
+    await pa.click("xGo"); // nothing left out: no question
+    await pa.waitFor(`/2개 세션/.test(document.getElementById("xNote").textContent) || document.getElementById("xErr").textContent.length > 0`, 30000, "second export download");
+    check("export: with everything selected it downloads at once (2 sessions)", await pa.ev(`document.getElementById("xErr").textContent === "" && !document.getElementById("dlg").open && /2개 세션/.test(document.getElementById("xNote").textContent)`));
+    check("export: the endpoint returns a zip (PK header) as an attachment", await pa.ev(`fetch("/api/admin/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ batches: ["UIAT"] }) }).then(async (r) => { const b = new Uint8Array(await r.arrayBuffer()); return b[0] === 0x50 && b[1] === 0x4b && /attachment/.test(r.headers.get("content-disposition")); })`));
     pa.close();
     await sql`DELETE FROM admin_login_failures WHERE ts >= ${adminStart} AND ip = 'unknown'`;
     if (args["admin-only"]) throw new Error("admin-only");
@@ -715,12 +809,13 @@ try {
   await p.waitFor(p.screen("p-question"), 5000, "question screen");
   const think0 = await p.ev(`document.getElementById("p-thinkTime").textContent`);
   const thinkSec = THINK_TIME_MS / 1000;
-  check(`the countdown starts when the question appears (still ${thinkSec} after 3.5 s on the instructions)`, new RegExp(`^(${thinkSec}|${thinkSec - 1})초$`).test(think0), think0);
+  const clockOf = (t) => { const [m, sec] = String(t).split(":").map(Number); return m * 60 + sec; };
+  check(`the countdown starts when the question appears (still 0:${thinkSec} after 3.5 s on the instructions); it shows the time left as m:ss`, /^0:(30|29)$/.test(think0) && thinkSec === 30, think0);
   const qs = await p.ev(`({ text: document.getElementById("p-questionText").textContent, visible: document.getElementById("p-question").innerText,
     label: !!document.querySelector("#p-question .who"), hint: !!document.getElementById("p-questionHint"), icons: document.querySelectorAll("#p-question img, #p-question svg, #p-question canvas").length })`);
   check("question screen: only the question in its box — no coach label or icon, no hint line", qs.text === QUESTIONS.q2 && !qs.label && !qs.hint && qs.icons === 0 && !qs.visible.includes("AI 코치"));
   check("... countdown and [답변 시작], without the long instructions or any header",
-    qs.visible.includes(COPY.thinkLabel) && qs.visible.includes(COPY.answerStart) && !qs.visible.includes("주어집니다") && !qs.visible.includes(COPY.answerLimit(ANSWER_MAX_MS)) && !qs.visible.includes("AI 면접 코치"));
+    qs.visible.includes(COPY.thinkLabel) && qs.visible.includes(COPY.answerStart) && !qs.visible.includes("주어집니다") && !/최대 \d/.test(qs.visible) && !qs.visible.includes("AI 면접 코치"));
   let flowEvents = [];
   for (let i = 0; i < 25 && !flowEvents.includes("question_shown"); i++) { // sent in the background
     flowEvents = [...new Set((await sql`SELECT type FROM events WHERE session_id = ${b.id} AND type IN ('device_test_done','survey_pre_submitted','notice_confirmed','scenario_shown','question_guide_shown','question_shown') ORDER BY seq`).map((e) => e.type))];
@@ -742,7 +837,16 @@ try {
   await p.click("p-qguideStart");
   await p.waitFor(p.screen("p-question"), 5000, "question screen after the instructions");
   const thinkAfter = await p.ev(`document.getElementById("p-thinkTime").textContent`);
-  check("... and the countdown starts over", parseInt(thinkAfter) > parseInt(thinkBefore), `${thinkBefore} -> ${thinkAfter}`);
+  check("... and the countdown starts over", clockOf(thinkAfter) > clockOf(thinkBefore), `${thinkBefore} -> ${thinkAfter}`);
+  {
+    // the time left: number on top, a thin grey bar under it that shrinks with it; no colour change or blinking
+    const tl = () => p.ev(`(() => { const R = (id) => document.getElementById(id).getBoundingClientRect(), n = R("p-thinkTime"), b = R("p-thinkBar"), cs = getComputedStyle(document.getElementById("p-thinkBar"));
+      return { text: document.getElementById("p-thinkTime").textContent, w: b.width, track: R("p-thinkBar").parentElement ? document.getElementById("p-thinkBar").parentElement.getBoundingClientRect().width : 0, under: n.bottom <= document.getElementById("p-thinkBar").parentElement.getBoundingClientRect().top + 1,
+        height: document.getElementById("p-thinkBar").parentElement.getBoundingClientRect().height, bg: cs.backgroundColor, anim: cs.animationName, elapsedGone: !document.getElementById("p-elapsed"), warn: document.getElementById("p-thinkTime").classList.contains("warn") }; })()`);
+    const t1 = await tl(); await sleep(3000); const t2 = await tl();
+    check("thinking time: m:ss, a thin bar (<= 6px) under the number that shrinks with the time left, grey, no animation", /^0:\d\d$/.test(t1.text) && t1.under && t1.height <= 6 && t2.w < t1.w && clockOf(t2.text) < clockOf(t1.text)
+      && t1.bg === t2.bg && t1.bg === "rgb(138, 147, 163)" && t1.anim === "none" && t1.elapsedGone && !t2.warn, JSON.stringify({ t1, t2 }));
+  }
   await shot(p, "question-thinking");
   if (args.full) {
     const t0 = Date.now();
@@ -754,6 +858,15 @@ try {
     await p.waitFor(`!document.getElementById("p-answering").classList.contains("hidden")`, 10000, "answering panel");
     await sleep(4500); // a few segments and one recognizer restart
     await shot(p, "question-answering");
+    {
+      // answering: the time left (number + shrinking bar) on top, the microphone level apart from it in the middle, the button below
+      const al = () => p.ev(`(() => { const R = (el) => el.getBoundingClientRect(), g = (id) => document.getElementById(id), time = g("p-remaining"), bar = g("p-answerBar").parentElement, mic = document.querySelector("#p-answering .micblock"), done = g("p-doneBtn"), cs = getComputedStyle(g("p-answerBar"));
+        return { text: time.textContent, w: R(g("p-answerBar")).width, order: R(time).bottom <= R(bar).top + 1 && R(bar).bottom <= R(mic).top && R(mic).bottom <= R(done).top, meterInMic: mic.contains(g("p-meter")), bg: cs.backgroundColor, anim: cs.animationName,
+          noElapsed: !g("p-elapsed") && !document.querySelector("#p-answering .rectime.warn") && !document.getElementById("p-answerLimit") }; })()`);
+      const a1 = await al(); await sleep(2200); const a2 = await al();
+      check("answering: the time left counts down from 1:30 (m:ss) with a shrinking grey bar; the microphone level sits apart below it, the button below that",
+        clockOf(a1.text) <= 90 && clockOf(a1.text) >= 70 && a1.text !== a2.text && clockOf(a2.text) < clockOf(a1.text) && a2.w < a1.w && a1.order && a1.meterInMic && a1.bg === "rgb(138, 147, 163)" && a1.bg === a2.bg && a1.anim === "none" && a1.noElapsed, JSON.stringify({ a1, a2 }));
+    }
     check("transcript is not shown while answering", !(await p.ev(`document.querySelector("#p-question").textContent.includes("제가 이끌어서")`)));
     await p.click("p-doneBtn");
   }
@@ -1008,6 +1121,8 @@ try {
   }
   await sleep(1500);
   await H.cleanup();
+  await sql`DELETE FROM batches WHERE batch_id = ANY(${UI_BATCHES}::text[])`;
+  await sql`DELETE FROM audit_log WHERE actor = 'admin' AND session_id IS NULL AND action IN ('batch_created') AND detail ->> 'batch_id' = ANY(${UI_BATCHES}::text[])`;
   if (dbRetries.count) console.log(`database requests retried after a dropped connection: ${dbRetries.count}`);
   fs.rmSync(profile, { recursive: true, force: true });
 }

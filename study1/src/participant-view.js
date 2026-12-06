@@ -29,7 +29,8 @@ const STAGE_LABELS = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const BLOCKED_STATUS = [401, 409, 410]; // the client already switched to the matching screen
-const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+// time left as m:ss, rounded up to the second (1:30 ... 0:01, 0:00)
+const remaining = (ms) => { const s = Math.ceil(Math.max(0, ms) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 // Fills every data-copy element from COPY (static page wording lives in src/copy.js). **bold** in the wording becomes <strong>.
 const listItems = (texts) => texts.map((t) => Object.assign(document.createElement("li"), { innerHTML: richText(t) })); // one <li> per string
@@ -253,7 +254,7 @@ export function initParticipantView(root) {
   function showDevice() {
     stage = "device_test";
     show("p-device");
-    device ??= createDeviceTest({ $, client, onDone: () => showSurvey("pre") });
+    device ??= createDeviceTest({ $, client, onDone: () => showSurvey("pre"), minChars: () => session.rules?.mic_test_min_chars ?? 10 });
     device.reset();
     updateDevPanel();
   }
@@ -389,7 +390,6 @@ export function initParticipantView(root) {
     stage = qid;
     show("p-question");
     $("p-questionText").textContent = QUESTIONS[qid];
-    $("p-answerLimit").textContent = COPY.answerLimit(session.timing.answer_max_ms);
     qMessage.textContent = reanswer ? COPY.answerReanswer : message;
     qError.textContent = "";
     submitRetry.classList.add("hidden");
@@ -397,6 +397,7 @@ export function initParticipantView(root) {
     $("p-answering").classList.add("hidden");
     $("p-startBtn").disabled = false;
     $("p-meter").style.width = "0";
+    $("p-answerBar").style.width = "100%";
     populateInject();
     updateDevPanel();
     if (submitSaved) {
@@ -413,7 +414,7 @@ export function initParticipantView(root) {
     const t0 = performance.now();
     const tick = () => {
       const left = Math.max(0, total - (performance.now() - t0));
-      $("p-thinkTime").textContent = `${Math.ceil(left / 1000)}초`;
+      $("p-thinkTime").textContent = remaining(left);
       $("p-thinkBar").style.width = `${(left / total) * 100}%`;
       if (left <= 0) { clearInterval(thinkTimer); startAnswer({ auto: true }); }
     };
@@ -456,11 +457,14 @@ export function initParticipantView(root) {
     $("p-statusText").innerHTML = richText(COPY.answeringStatus);
     const t0 = performance.now();
     const max = session.timing.answer_max_ms;
-    answerTimer = setInterval(() => {
+    const tick = () => {
       const elapsed = performance.now() - t0;
-      $("p-elapsed").textContent = mmss(elapsed);
+      $("p-remaining").textContent = remaining(max - elapsed);
+      $("p-answerBar").style.width = `${Math.max(0, 1 - elapsed / max) * 100}%`;
       if (elapsed >= max) finishAnswer({ auto: true }); // the time is up: submitted automatically
-    }, 250);
+    };
+    tick();
+    answerTimer = setInterval(tick, 250);
   }
 
   $("p-doneBtn").addEventListener("click", () => finishAnswer({ auto: false }));

@@ -1,5 +1,5 @@
 // External management API (for a later Apps Script). Header X-Admin-Secret = ADMIN_API_SECRET (separate from the login password).
-//   POST /api/external/issue   { n, batch_id, expires_at? }     -> [{ participant_id, link }]
+//   POST /api/external/issue   { n, batch_id, expires_at? }     -> [{ participant_id, link }]   (an existing main batch only)
 //   POST /api/external/status  { participant_ids: [...] }       -> [{ participant_id, status, current_stage, completed_at, valid }]
 // Nothing else is reachable here: no purge, resume or condition change. Requests carrying personal-looking fields are refused.
 // Limits: 30 calls per minute in all; 5 wrong secrets per IP in 10 minutes. Calls are written to audit_log (actor 'api').
@@ -41,7 +41,7 @@ const ROUTES = {
   async issue(req, body) {
     const n = Number(body.n);
     const base = (process.env.STUDY1_BASE_URL || `https://${req.headers["x-forwarded-host"] || req.headers.host}`).replace(/\/+$/, "");
-    const r = await issueTokens({ n, batch: body.batch_id, expires: body.expires_at ?? null, test: false, actor: "api" });
+    const r = await issueTokens({ n, batch: body.batch_id, expires: body.expires_at ?? null, onlyKinds: ["main"], actor: "api" }); // main batches only (they are made in /admin or by the CLI)
     return r.rows.map((x) => ({ participant_id: x.participant_id, link: `${base}/s/${x.token}` }));
   },
   async status(req, body) {

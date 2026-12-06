@@ -1,21 +1,23 @@
 // /admin API. Researcher cookie required (lib/auth.js; log in through POST /api/researcher/login).
 //   GET  participants | participant?id | cells | slots | audit?actor&kind&participant_id&limit  (kind = audit action; `action` is the route) | issue_defaults
-//   POST issue         { n, batch, expires?, test?, stance?, modality?, base_url }      -> [{ participant_id, link }]
+//   GET  batches                                        POST batch_create { batch_id, kind, default_expires_at?, memo? }
+//   POST issue         { n, batch, expires?, stance?, modality?, mode?, share?, base_url }  -> [{ participant_id, link }]  (the batch kind decides what is allowed)
 //   POST extend        { id, expires_at, reason }       POST resume    { id, reason }
 //   POST condition     { id, stance, modality, reason } POST target    { stance, modality, target }
 //   POST slot_add      { stance, modality, reason }     POST slot_delete { seq, reason }
 //   POST queue_dismiss { assignment_id, reason }
 //   GET  stt_list?test&judged | stt_session?id | stt_audio?id&question_id&attempt (binary)     POST stt_judge { id, quality, note }
 //   GET  purge_candidates?kind&test       POST purge_preview { kind, scope }  ->  plan_id     POST purge_execute { plan_id, count }
-//   GET  export?incomplete&test (zip)
+//   GET  export_list?batches=A,B                        POST export { batches, only?, reason? } (zip; `only` = the participant ids kept, a reason when some are left out)
 // No personal data in or out: participant ids, token states, conditions, progress records.
 
 import { requireResearcher } from "../../lib/auth.js";
-import { issueTokens, shareLink, shareValue } from "../../lib/issue.js";
+import { issueTokens, shareLink } from "../../lib/issue.js";
+import { listBatches, createBatch } from "../../lib/batches.js";
 import { weekEndKST } from "../../lib/lifecycle.js";
 import * as A from "../../lib/admin.js";
 import * as D from "../../lib/admin-data.js";
-import { exportZip } from "../../lib/export.js";
+import { exportZip, exportCandidates } from "../../lib/export.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const needId = (id) => { if (!UUID_RE.test(id || "")) throw Object.assign(new Error("id가 올바르지 않습니다."), { status: 400 }); return id; };
@@ -33,14 +35,14 @@ const ROUTES = {
   "GET slots": async () => A.listSlots(),
   "GET audit": async (req) => A.listAudit({ actor: req.query.actor || null, action: req.query.kind || null, participant_id: req.query.participant_id || null, limit: req.query.limit }),
   "GET issue_defaults": async () => ({ expires_at: weekEndKST().toISOString() }),
+  "GET batches": async () => ({ batches: await listBatches() }),
+  "POST batch_create": async (req) => ({ batch: await createBatch({ ...(req.body || {}), actor: "admin" }) }),
   "POST issue": async (req) => {
     const b = req.body || {};
-    if (b.share && !b.test) throw Object.assign(new Error("공유 링크는 테스트 토큰에만 쓸 수 있습니다."), { status: 400 });
-    if (b.share) shareValue(); // PILOT_SHARE_PARAM missing or unreadable: refuse before anything is issued
-    const r = await issueTokens({ n: b.n, batch: b.batch, expires: b.expires || null, test: !!b.test, stance: b.stance || null, modality: b.modality || null, mode: b.mode || "full", actor: "admin" });
+    const r = await issueTokens({ n: b.n, batch: b.batch, expires: b.expires || null, stance: b.stance || null, modality: b.modality || null, mode: b.mode || "full", share: !!b.share, actor: "admin" });
     const base = linkBase(b, req);
-    return { expires_at: r.expires_at, test: r.test, mode: r.mode, share: !!b.share,
-      rows: r.rows.map((x) => ({ participant_id: x.participant_id, link: b.share ? shareLink(x.token) : `${base}/s/${x.token}` })) };
+    return { expires_at: r.expires_at, test: r.test, mode: r.mode, share: r.share, kind: r.kind,
+      rows: r.rows.map((x) => ({ participant_id: x.participant_id, link: r.share ? shareLink(x.token) : `${base}/s/${x.token}` })) };
   },
   "POST extend": async (req) => A.extendExpiry({ ...req.body, id: needId(req.body?.id) }),
   "POST resume": async (req) => A.resumeSession({ ...req.body, id: needId(req.body?.id) }),
@@ -59,8 +61,10 @@ const ROUTES = {
   "GET purge_candidates": async (req) => D.purgeCandidates({ kind: req.query.kind, includeTest: req.query.test === "1" }),
   "POST purge_preview": async (req) => D.purgePreview(req.body || {}),
   "POST purge_execute": async (req) => D.purgeExecute(req.body || {}),
-  "GET export": async (req) => {
-    const x = await exportZip({ includeIncomplete: req.query.incomplete === "1", includeTest: req.query.test === "1", includeShort: req.query.short === "1", actor: "admin" });
+  "GET export_list": async (req) => ({ sessions: await exportCandidates(String(req.query.batches || "").split(",").map((x) => x.trim()).filter(Boolean)) }),
+  "POST export": async (req) => {
+    const b = req.body || {};
+    const x = await exportZip({ batches: b.batches, only: b.only ?? null, reason: b.reason ?? null, actor: "admin" });
     if (x.zip.length > 4 * 1024 * 1024) throw Object.assign(new Error("파일이 너무 커서 이 화면에서 받을 수 없습니다. npm run export를 사용해 주세요."), { status: 413 });
     return { binary: x.zip, mime: "application/zip", filename: x.name };
   },
