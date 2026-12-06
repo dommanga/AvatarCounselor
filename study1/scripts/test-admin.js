@@ -57,71 +57,75 @@ try {
   check("logged in: participants readable", (await get("participants")).code === 200);
 
   // ---------- 2. batches, then issue -> table, CSV ----------
-  const TB = ["TADMM", "TADMP", "TADMT"];
+  const TB = ["TADMM", "TADMP"];
   await sql`DELETE FROM batches WHERE batch_id = ANY(${TB}::text[])`; // left by an earlier run
   const exp3 = new Date(Date.now() + 3 * 864e5).toISOString();
   const bM = await post("batch_create", { batch_id: "TADMM", kind: "main", default_expires_at: exp3, memo: "test" });
   const bP = await post("batch_create", { batch_id: "TADMP", kind: "pilot" });
-  const bT = await post("batch_create", { batch_id: "TADMT", kind: "test" });
-  check("batch_create: main / pilot / test with default expiry and memo", [bM, bP, bT].every((x) => x.code === 200) && bM.batch.kind === "main" && bP.batch.kind === "pilot" && bT.batch.kind === "test" && bM.batch.memo === "test" && !!bM.batch.default_expires_at);
-  check("batch_create: a duplicate id is refused (409), a bad id or kind (400, Korean message)", (await post("batch_create", { batch_id: "TADMM", kind: "main" })).code === 409
-    && (await post("batch_create", { batch_id: "bad id!", kind: "main" })).code === 400 && /[가-힣]/.test((await post("batch_create", { batch_id: "TADMX", kind: "live" })).error));
+  check("batch_create: main and pilot, with default expiry and memo", [bM, bP].every((x) => x.code === 200) && bM.batch.kind === "main" && bP.batch.kind === "pilot" && bM.batch.memo === "test" && !!bM.batch.default_expires_at);
+  check("batch_create: there is no test kind any more; a duplicate id is refused (409), a bad id or kind (400, Korean message)", (await post("batch_create", { batch_id: "TADMX", kind: "test" })).code === 400
+    && (await post("batch_create", { batch_id: "TADMM", kind: "main" })).code === 409 && (await post("batch_create", { batch_id: "bad id!", kind: "main" })).code === 400 && /[가-힣]/.test((await post("batch_create", { batch_id: "TADMX", kind: "live" })).error));
   const bl = (await get("batches")).batches;
   check("batches: listed with kind, session count and completed count", TB.every((id) => bl.some((b) => b.batch_id === id)) && bl.find((b) => b.batch_id === "TADMM").sessions === 0 && "completed" in bl[0]);
 
-  const bad1 = await post("issue", { n: 0, batch: "TADMT", stance: "direct", modality: "text" });
+  const bad1 = await post("issue", { n: 0, batch: "TADMM" });
   const bad2 = await post("issue", { n: 2, batch: "" });
   const bad3 = await post("issue", { n: 1, batch: "NOPE-BATCH" });
   check("issue validates n and the batch (400, Korean message); an unknown batch is refused", bad1.code === 400 && bad2.code === 400 && bad3.code === 400 && /[가-힣]/.test(bad1.error) && /없는 batch/.test(bad3.error));
-  const iss = await post("issue", { n: 2, batch: "TADMT", stance: "direct", modality: "text", base_url: "https://x.example" });
-  check("test batch: T1- numbers, stance/modality preset, a plain link", iss.code === 200 && iss.test && iss.kind === "test" && iss.share === false && iss.rows.length === 2 && iss.rows.every((r) => /^T1-\d{3}$/.test(r.participant_id) && r.link.startsWith("https://x.example/s/")));
   const real = await post("issue", { n: 1, batch: "TADMM", base_url: "https://x.example" });
-  check("main batch: S1- number, no slot yet, not a test; the batch's default expiry applies", real.code === 200 && /^S1-\d{3}$/.test(real.rows[0].participant_id) && real.kind === "main" && !real.test
+  check("main batch, real session: S1- number, no slot yet, not a test; the batch's default expiry applies", real.code === 200 && /^S1-\d{3}$/.test(real.rows[0].participant_id) && real.kind === "main" && !real.test
     && Math.abs(new Date(real.expires_at) - new Date(exp3)) < 2000);
+  const iss = await post("issue", { n: 2, batch: "TADMM", test: true, stance: "direct", modality: "text", base_url: "https://x.example" });
+  check("main batch, test session (the 테스트 box): T1- numbers, condition preset, a plain link, not random", iss.code === 200 && iss.test && iss.kind === "main" && iss.share === false && iss.random_condition === false && iss.rows.length === 2
+    && iss.rows.every((r) => /^T1-\d{3}$/.test(r.participant_id) && r.link.startsWith("https://x.example/s/")));
+  const rnd = await post("issue", { n: 6, batch: "TADMM", test: true, base_url: "https://x.example" });
+  const rndRows = await sql`SELECT participant_id, is_test, stance, modality, mode FROM sessions WHERE participant_id = ANY(${(rnd.rows ?? []).map((r) => r.participant_id)})`;
+  for (const r of await sql`SELECT id FROM sessions WHERE participant_id = ANY(${(rnd.rows ?? []).map((r) => r.participant_id)})`) H.created.push(r.id);
+  check("main batch, test session without a condition: assigned at random at issue (valid stance and modality on every session), still a test, no slot", rnd.code === 200 && rnd.random_condition === true && rndRows.length === 6
+    && rndRows.every((r) => r.is_test && ["reversing", "minimizing", "direct"].includes(r.stance) && ["text", "voice"].includes(r.modality) && r.mode === "full"));
   const issued = await sql`SELECT id, participant_id, batch_id, is_test, mode, stance, modality, status, token_hash, expires_at FROM sessions WHERE participant_id = ANY(${[...iss.rows, ...real.rows].map((r) => r.participant_id)})`;
   for (const r of issued) H.created.push(r.id);
-  check("sessions in DB: batch, test flag, no slot assigned to the real one", issued.length === 3 && issued.filter((r) => r.is_test).every((r) => r.batch_id === "TADMT") && issued.find((r) => !r.is_test).batch_id === "TADMM"
-    && issued.filter((r) => r.is_test).every((r) => r.stance === "direct" && r.modality === "text") && issued.find((r) => !r.is_test).stance === null);
+  check("sessions in DB: both in the main batch; the real one is no test and has no condition yet", issued.length === 3 && issued.every((r) => r.batch_id === "TADMM") && issued.filter((r) => r.is_test).every((r) => r.stance === "direct" && r.modality === "text") && issued.find((r) => !r.is_test).stance === null);
   check("token is stored hashed and the link token authenticates", issued.every((r) => r.token_hash.length === 64)
     && (await H.tab({ token: real.rows[0].link.split("/s/")[1] }).claim()).code === 200);
   const tbl = (await get("participants")).participants;
   check("participants table lists the issued rows", [...iss.rows, ...real.rows].every((r) => tbl.some((p) => p.participant_id === r.participant_id)));
-  // what a batch kind allows (the server enforces it; nothing is issued by a refused request)
+  // what a batch and the test box allow (the server enforces it; nothing is issued by a refused request)
   const countIn = async (ids) => (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id = ANY(${ids}::text[])`)[0].n;
   const n0 = await countIn(TB);
   const refused = {
-    "main + stance/modality": await post("issue", { n: 1, batch: "TADMM", stance: "direct", modality: "text" }),
-    "main + short mode": await post("issue", { n: 1, batch: "TADMM", mode: "short" }),
-    "main + share link": await post("issue", { n: 1, batch: "TADMM", share: true }),
-    "test without stance/modality": await post("issue", { n: 1, batch: "TADMT" }),
+    "main real + stance/modality": await post("issue", { n: 1, batch: "TADMM", stance: "direct", modality: "text" }),
+    "main real + short mode": await post("issue", { n: 1, batch: "TADMM", mode: "short" }),
+    "main test + short mode (main is full only)": await post("issue", { n: 1, batch: "TADMM", test: true, stance: "direct", modality: "text", mode: "short" }),
+    "main real + share link": await post("issue", { n: 1, batch: "TADMM", share: true }),
+    "main test with only a stance": await post("issue", { n: 1, batch: "TADMM", test: true, stance: "direct" }),
     "pilot without stance/modality": await post("issue", { n: 1, batch: "TADMP" }),
-    "bad mode": await post("issue", { n: 1, batch: "TADMT", stance: "direct", modality: "text", mode: "half" }),
+    "pilot with only a modality": await post("issue", { n: 1, batch: "TADMP", modality: "text" }),
+    "bad mode": await post("issue", { n: 1, batch: "TADMP", stance: "direct", modality: "text", mode: "half" }),
   };
-  check("batch rules: main takes no condition, no short mode, no share link; test and pilot need stance + modality (all refused, 400, Korean message)",
+  check("rules: a real session takes no condition, no short mode, no share link; main takes full mode only; a test session gives both condition parts or none; pilot needs both (all refused, 400, Korean message)",
     Object.values(refused).every((r) => r.code === 400 && /[가-힣]/.test(r.error)) && (await countIn(TB)) === n0, Object.entries(refused).filter(([, r]) => r.code !== 400).map(([k]) => k).join());
-  const shortT = await post("issue", { n: 1, batch: "TADMT", stance: "direct", modality: "voice", mode: "short", base_url: "https://x.example" });
-  for (const r of await sql`SELECT id FROM sessions WHERE participant_id = ${shortT.rows?.[0]?.participant_id ?? ""}`) H.created.push(r.id);
-  check("test batch: short mode allowed per issue (stored as mode short, a test session)", shortT.code === 200 && shortT.mode === "short"
-    && (await sql`SELECT mode, is_test FROM sessions WHERE participant_id = ${shortT.rows[0].participant_id}`).every((r) => r.mode === "short" && r.is_test));
-  check("the issue is audited with the batch kind", (await sql`SELECT detail FROM audit_log WHERE action = 'issued' AND session_id = ${issued[0].id}`)[0].detail.kind !== undefined);
+  check("the issue is audited with the batch kind and the test flag", (await sql`SELECT detail FROM audit_log WHERE action = 'issued' AND session_id = ${issued[0].id}`)[0].detail.kind === "main");
   // share links: the share parameter after the path; a stand-in value, so the real one never reaches the test output
   const realShare = process.env.PILOT_SHARE_PARAM;
   process.env.PILOT_SHARE_PARAM = "https://example.vercel.app?_vercel_share=TestShareValue123"; // the whole link, as Vercel shows it
   try {
     const shRe = new RegExp(`^${PILOT_SHARE_BASE.replace(/[.]/g, "\\.")}/s/[A-Za-z0-9_-]+\\?_vercel_share=TestShareValue123$`);
-    const shT = await post("issue", { n: 1, batch: "TADMT", stance: "direct", modality: "text", share: true, base_url: "https://x.example" });
-    const shP = await post("issue", { n: 1, batch: "TADMP", stance: "reversing", modality: "text", mode: "short", base_url: "https://x.example" }); // no share flag: a pilot batch always uses it
+    const shT = await post("issue", { n: 1, batch: "TADMM", test: true, stance: "direct", modality: "text", share: true, base_url: "https://x.example" });
+    const shP = await post("issue", { n: 1, batch: "TADMP", stance: "reversing", modality: "text", mode: "short", base_url: "https://x.example" }); // no test box, no share flag: a pilot batch is always test + share
+    const shortP = await sql`SELECT participant_id, is_test, mode, batch_id FROM sessions WHERE participant_id = ${shP.rows?.[0]?.participant_id ?? ""}`;
     for (const r of await sql`SELECT id FROM sessions WHERE participant_id = ANY(${[shT.rows?.[0]?.participant_id ?? "", shP.rows?.[0]?.participant_id ?? ""]})`) H.created.push(r.id);
-    check("share link (test batch, asked for): branch address, /s/<token> first, then ?_vercel_share=<value> (taken out of a whole share link)", shT.code === 200 && shT.share === true && shRe.test(shT.rows[0].link));
-    check("share link (pilot batch): always, without asking; short mode per issue", shP.code === 200 && shP.share === true && shP.kind === "pilot" && shRe.test(shP.rows[0].link) && shP.mode === "short");
+    check("share link (main batch, test session, asked for): branch address, /s/<token> first, then ?_vercel_share=<value> (taken out of a whole share link)", shT.code === 200 && shT.share === true && shT.test === true && shRe.test(shT.rows[0].link));
+    check("pilot batch: always a test session (even unticked), always a share link, short mode per issue", shP.code === 200 && shP.share === true && shP.kind === "pilot" && shP.test === true && shRe.test(shP.rows[0].link) && shP.mode === "short"
+      && shortP[0].is_test === true && shortP[0].mode === "short" && /^T1-/.test(shortP[0].participant_id));
     check("share link: the token in it authenticates", (await H.tab({ token: shT.rows[0].link.split("/s/")[1].split("?")[0] }).claim()).code === 200);
     const before = await countIn(TB);
     delete process.env.PILOT_SHARE_PARAM;
-    const shNoneT = await post("issue", { n: 1, batch: "TADMT", stance: "direct", modality: "text", share: true });
+    const shNoneT = await post("issue", { n: 1, batch: "TADMM", test: true, stance: "direct", modality: "text", share: true });
     const shNoneP = await post("issue", { n: 1, batch: "TADMP", stance: "direct", modality: "text" });
-    const plainT = await post("issue", { n: 1, batch: "TADMT", stance: "direct", modality: "text", base_url: "https://x.example" }); // a test batch without share does not need the parameter
+    const plainT = await post("issue", { n: 1, batch: "TADMM", test: true, stance: "direct", modality: "text", base_url: "https://x.example" }); // a test session without a share link does not need the parameter
     for (const r of await sql`SELECT id FROM sessions WHERE participant_id = ${plainT.rows?.[0]?.participant_id ?? ""}`) H.created.push(r.id);
-    check("share link: refused without PILOT_SHARE_PARAM (test with share, pilot always), before anything is issued; a plain test link still works", shNoneT.code === 400 && shNoneP.code === 400 && plainT.code === 200
+    check("share link: refused without PILOT_SHARE_PARAM (a test session with share, a pilot batch always), before anything is issued; a plain test link still works", shNoneT.code === 400 && shNoneP.code === 400 && plainT.code === 200
       && (await countIn(TB)) === before + 1);
   } finally {
     if (realShare === undefined) delete process.env.PILOT_SHARE_PARAM; else process.env.PILOT_SHARE_PARAM = realShare;
@@ -266,6 +270,6 @@ try {
   await sql`DELETE FROM cell_targets`;
   for (const t of targetsBefore) await sql`INSERT INTO cell_targets (stance, modality, target) VALUES (${t.stance}, ${t.modality}, ${t.target})`;
   await H.cleanup();
-  await sql`DELETE FROM batches WHERE batch_id IN ('TADMM', 'TADMP', 'TADMT')`;
+  await sql`DELETE FROM batches WHERE batch_id IN ('TADMM', 'TADMP')`;
 }
 H.finish();

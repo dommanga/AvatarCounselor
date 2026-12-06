@@ -7,6 +7,7 @@
 
 import { COPY } from "./copy.js";
 import { richText } from "./shared.js";
+import { createVu } from "./vu.js";
 import { SpeechRecognitionManager } from "./speech.js";
 
 const STT_FLUSH_TIMEOUT_MS = 5000;
@@ -34,6 +35,7 @@ export function createDeviceTest({ $, client, onDone, minChars }) {
   let starts = 0, stops = 0, attempts = 0, lastText = "", listening = false, stt = null, flushTimer = null;
   let ctx = null, master = null, tone = null, toneStartedAt = 0; // tone: the repeat timer while the chime plays
   let analyser = null, levelFrame = 0, level = 0;
+  const vu = createVu($("p-spkVu"));
   let micPassed = false; // an attempt with enough recognized text happened (stays true: the server has the record)
   const enough = (text) => [...text].filter((c) => !/\s/.test(c)).length >= minChars();
 
@@ -57,9 +59,9 @@ export function createDeviceTest({ $, client, onDone, minChars }) {
       const rms = Math.sqrt(sum / buf.length);
       level = Math.max(Math.min(1, rms * 9), level * 0.9); // quick rise, gentle fall
     } else level *= 0.8;
-    $("p-spkLevel").style.width = `${Math.round(level * 100)}%`;
+    vu.push(level);
     if (analyser || level > 0.01) levelFrame = requestAnimationFrame(drawLevel);
-    else { levelFrame = 0; $("p-spkLevel").style.width = "0"; }
+    else { levelFrame = 0; vu.reset(); }
   }
 
   function startTone() {

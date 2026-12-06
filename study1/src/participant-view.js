@@ -9,6 +9,7 @@ import { createVisibilityTracker } from "./visibility.js";
 import { createAnswerRecorder } from "./recorder.js";
 import { createDeviceTest } from "./device-test.js";
 import { createVoiceFeedback } from "./voice-feedback.js";
+import { createVu } from "./vu.js";
 import { CORPUS } from "./corpus.js";
 
 // Main-experiment participant flow, entered through the participant link /s/{token}.
@@ -55,6 +56,7 @@ export function initParticipantView(root) {
   };
 
   let client = null, tracker = null, heartbeat = null, device = null, voice = null;
+  const micVu = createVu($("p-micVu")); // sound-level bars beside the microphone icon while answering
   let session = null;        // claim / consent payload: timing, survey_order, attempt, audio_upload, ...
   let survey = null;         // survey_items.json
   let surveyDone = { pre: [], mid: [], post: [] };
@@ -396,7 +398,7 @@ export function initParticipantView(root) {
     $("p-think").classList.remove("hidden");
     $("p-answering").classList.add("hidden");
     $("p-startBtn").disabled = false;
-    $("p-meter").style.width = "0";
+    micVu.reset();
     $("p-answerBar").style.width = "100%";
     populateInject();
     updateDevPanel();
@@ -436,7 +438,7 @@ export function initParticipantView(root) {
     const qid = turn;
     const rec = createAnswerRecorder({
       client, questionId: qid, attempt: session.attempt, recordAudio: session.audio_upload, chunkMs: session.timing.audio_chunk_ms,
-      onVolume: (v) => { $("p-meter").style.width = `${Math.round(v * 100)}%`; },
+      onVolume: (v) => micVu.push(v),
       onError: (code) => { if (code !== "aborted") $("p-statusText").textContent = COPY.sttFail(code); },
       onSttRestart: () => client.log("stt_restart", qid),
     });

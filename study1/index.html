@@ -211,25 +211,29 @@
     .timefill { height: 100%; width: 100%; background: #8a93a3; transition: width .25s linear; }
     @media (prefers-reduced-motion: reduce) { .timefill { transition: none; } }
     .micblock { margin: 0 0 22px; }
-    .micblock .status { margin-bottom: 8px; }
-    .micblock .meter { margin: 0; }
-    .meter { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin: 12px 0; }
-    .meterfill { height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
+    .micblock .status { margin-bottom: 10px; }
     .spinner { width: 20px; height: 20px; margin: 24px auto 16px; border: 2px solid #e3e6eb; border-top-color: #8a93a3; border-radius: 50%; animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } .meterfill { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
     a.btn { display: inline-flex; align-items: center; font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; padding: 12px 22px; min-height: 48px; border-radius: 6px; border: 1px solid var(--border); }
     a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 
     /* speaker test: play / stop icon button + a level bar that follows the real output */
-    .spkrow { display: flex; align-items: center; gap: 16px; margin: 4px 0 18px; }
+    .spkrow { display: flex; flex-direction: column; align-items: center; gap: 16px; margin: 4px 0 20px; }
     .iconbtn { width: 52px; height: 52px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
     .iconbtn svg { width: 22px; height: 22px; fill: currentColor; }
     .iconbtn .i-stop { display: none; }
     .iconbtn[data-state=playing] .i-play { display: none; }
     .iconbtn[data-state=playing] .i-stop { display: block; }
-    .levelbar { flex: 1; max-width: 320px; height: 10px; background: var(--border); border-radius: 3px; overflow: hidden; }
-    .levelfill { height: 100%; width: 0; background: var(--accent); }
+    /* sound level: seven vertical bars beside a microphone or speaker icon, centred, at most a quarter of the content width (720px -> 180px).
+       Grey while quiet, the accent colour only for a bar that is above the noise floor. (The horizontal bar elsewhere is the time left.) */
+    .vu { display: flex; align-items: center; justify-content: center; gap: 12px; width: 150px; max-width: 25%; min-width: 120px; margin: 0 auto; }
+    .vuicon { width: 22px; height: 22px; flex: none; fill: var(--line); }
+    .vubars { display: flex; align-items: center; justify-content: space-between; height: 32px; flex: 1; }
+    .vubars span { width: 6px; height: 14%; border-radius: 2px; background: #c4c9d2; transition: height .08s linear; }
+    .vubars span.on { background: var(--accent); }
+    .vu:has(span.on) .vuicon { fill: var(--accent); }
+    @media (prefers-reduced-motion: reduce) { .vubars span { transition: none; } }
 
     /* voice feedback: the stage and the button row have fixed heights, so nothing moves when playback starts or ends */
     .voicestage { height: 208px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; margin: 8px 0 16px; }
@@ -314,7 +318,10 @@
                 <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
                 <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
               </button>
-              <div class="levelbar" aria-hidden="true"><div class="levelfill" id="p-spkLevel"></div></div>
+              <div class="vu" id="p-spkVu" aria-hidden="true">
+                <svg class="vuicon" viewBox="0 0 24 24"><path d="M3 9.5v5h4l5 4.5v-14l-5 4.5H3zm13.5 2.5a4.5 4.5 0 0 0-2.5-4.03v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/></svg>
+                <div class="vubars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+              </div>
             </div>
             <div class="controls">
               <button class="primary" id="p-spkNext" data-copy="speakerNext" disabled></button>
@@ -402,7 +409,10 @@
             <div class="timebar"><div class="timefill" id="p-answerBar"></div></div>
             <div class="micblock">
               <div class="status live"><span class="dot"></span><span id="p-statusText"></span></div>
-              <div class="meter"><div class="meterfill" id="p-meter"></div></div>
+              <div class="vu" id="p-micVu" aria-hidden="true">
+                <svg class="vuicon" viewBox="0 0 24 24"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0V11a3.5 3.5 0 0 0 3.5 3.5zm6-3.5a1 1 0 0 0-2 0 4 4 0 0 1-8 0 1 1 0 0 0-2 0 6 6 0 0 0 5 5.91V19H9a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2h-2v-2.09A6 6 0 0 0 18 11z"/></svg>
+                <div class="vubars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+              </div>
             </div>
             <div class="controls">
               <button class="rec live" id="p-doneBtn" data-copy="answerDone"></button>

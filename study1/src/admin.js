@@ -363,15 +363,26 @@ const conditionDialog = (d) => ask({
 // ===== issue =====
 for (const [id, list] of [["iStance", CONDITIONS], ["sStance", CONDITIONS]]) $(id).innerHTML = list.map((c) => `<option value="${c}">${STANCE[c]}</option>`).join("");
 for (const id of ["iModality", "sModality"]) $(id).innerHTML = MODALITIES.map((m) => `<option>${m}</option>`).join("");
+// a test session in a main batch may leave the condition empty: chosen at random, no slot involved
+for (const id of ["iStance", "iModality"]) $(id).insertAdjacentHTML("afterbegin", '<option value="">무작위 (슬롯 안 씀)</option>');
 // the batch decides which inputs are shown (the server enforces the same rules: lib/batches.js)
-const KIND = { main: "본 실험", pilot: "파일럿", test: "테스트" };
+const KIND = { main: "본 실험", pilot: "파일럿" };
 const batchById = (id) => state.batches?.find((b) => b.batch_id === id);
 function applyBatch({ reset = true } = {}) {
   const b = batchById($("iBatchSel").value);
-  const preset = !!b && b.kind !== "main";
-  for (const el of document.querySelectorAll(".presetonly")) el.classList.toggle("hidden", !preset);
-  document.querySelector(".shareopt").classList.toggle("hidden", !b || b.kind !== "test");
-  document.querySelector(".shareauto").classList.toggle("hidden", !b || b.kind !== "pilot");
+  const pilot = b?.kind === "pilot";
+  if (pilot) $("iTest").checked = true; // every pilot session is a test session
+  else if (state.wasPilot) $("iTest").checked = false; // back from a pilot batch: the forced tick goes
+  state.wasPilot = pilot;
+  $("iTest").disabled = pilot;
+  const test = $("iTest").checked;
+  // stance / modality: only for a test session; in a main batch they may stay empty (random, no slot), in a pilot batch they are required
+  for (const el of document.querySelectorAll(".presetonly")) el.classList.toggle("hidden", !test);
+  for (const o of document.querySelectorAll("#iStance option[value=''], #iModality option[value='']")) o.disabled = pilot;
+  if (pilot) for (const id of ["iStance", "iModality"]) if (!$(id).value) $(id).selectedIndex = 1;
+  for (const el of document.querySelectorAll(".pilotonly")) el.classList.toggle("hidden", !pilot);
+  document.querySelector(".shareopt").classList.toggle("hidden", !test || pilot);
+  document.querySelector(".shareauto").classList.toggle("hidden", !pilot);
   $("iGo").disabled = !b;
   $("iBatchInfo").textContent = b ? `${KIND[b.kind]} · 세션 ${b.sessions}개${b.memo ? ` · ${b.memo}` : ""}` : "배치를 만들어 주세요 (새 배치)";
   if (reset) {
@@ -388,6 +399,7 @@ async function loadBatches({ select = null, reset = true } = {}) {
   applyBatch({ reset: reset || keep !== $("iBatchSel").value });
 }
 $("iBatchSel").addEventListener("change", () => applyBatch());
+$("iTest").addEventListener("change", () => applyBatch({ reset: false }));
 $("iNewBatchBtn").addEventListener("click", () => { $("newBatchForm").classList.toggle("hidden"); $("batchErr").textContent = ""; $("nbId").focus(); });
 $("nbCancel").addEventListener("click", () => $("newBatchForm").classList.add("hidden"));
 $("newBatchForm").addEventListener("submit", async (e) => {
@@ -413,10 +425,12 @@ $("issueForm").addEventListener("submit", async (e) => {
   try {
     const b = batchById($("iBatchSel").value);
     if (!b) { $("issueErr").textContent = "배치를 골라 주세요."; return; }
+    const test = $("iTest").checked || b.kind === "pilot";
     const r = await api("POST", "issue", {
-      n: Number($("iN").value), batch: b.batch_id, expires: fromLocalInput($("iExpires").value),
-      ...(b.kind !== "main" && { stance: $("iStance").value, modality: $("iModality").value, mode: $("iMode").value }),
-      ...(b.kind === "test" && { share: $("iShare").checked }), base_url: location.origin,
+      n: Number($("iN").value), batch: b.batch_id, expires: fromLocalInput($("iExpires").value), test,
+      ...(test && { stance: $("iStance").value || null, modality: $("iModality").value || null }),
+      ...(b.kind === "pilot" && { mode: $("iMode").value }),
+      ...(test && b.kind !== "pilot" && { share: $("iShare").checked }), base_url: location.origin,
     });
     state.issued = r;
     $("issueNote").textContent = "이 화면을 벗어나면 링크를 다시 볼 수 없습니다";
@@ -646,7 +660,7 @@ async function loadExportList() {
   xs.chosen = chosenBatches();
   $("xErr").textContent = ""; $("xNote").textContent = "";
   if (!xs.chosen.length) { xs.rows = []; renderExport(); return; }
-  xs.rows = (await api("GET", `export_list?batches=${encodeURIComponent(xs.chosen.join(","))}`)).sessions;
+  xs.rows = (await api("GET", `export_list?batches=${encodeURIComponent(xs.chosen.join(","))}${$("xTest").checked ? "&test=1" : ""}`)).sessions;
   for (const r of xs.rows) if (!xs.known.has(r.participant_id)) { xs.known.add(r.participant_id); xs.picked.add(r.participant_id); } // a session seen for the first time starts selected
   const statuses = [...new Set(xs.rows.map((r) => r.status))];
   const cur = $("xFStatus").value;
@@ -667,6 +681,7 @@ function renderExport() {
     || `<tr><td colspan="9" class="empty">조건에 맞는 세션이 없습니다</td></tr>`}</tbody>`;
 }
 $("xBatches").addEventListener("change", () => loadExportList().catch((e) => { if (!e.silent) $("xErr").textContent = e.message; }));
+$("xTest").addEventListener("change", () => loadExportList().catch((e) => { if (!e.silent) $("xErr").textContent = e.message; }));
 $("xFStatus").addEventListener("change", renderExport);
 $("xFMode").addEventListener("change", renderExport);
 $("xAll").addEventListener("click", () => { for (const r of visibleRows()) xs.picked.add(r.participant_id); renderExport(); });
@@ -682,7 +697,7 @@ $("xtable").addEventListener("change", (e) => {
 // -> the file name; throws with the server's message when the export is refused
 async function exportDownload(reason) {
   const ids = xs.rows.filter((r) => xs.picked.has(r.participant_id)).map((r) => r.participant_id);
-  const r = await fetch("/api/admin/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ batches: xs.chosen, only: ids.length < xs.rows.length ? ids : null, reason: reason ?? null }) });
+  const r = await fetch("/api/admin/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ batches: xs.chosen, include_test: $("xTest").checked, only: ids.length < xs.rows.length ? ids : null, reason: reason ?? null }) });
   if (r.status === 401) { showLogin(); throw Object.assign(new Error("login required"), { silent: true }); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
   const blob = await r.blob();

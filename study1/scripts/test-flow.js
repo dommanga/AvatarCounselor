@@ -535,11 +535,44 @@ try {
     check("short: a short-mode session cannot be turned into a real one", dbErr !== null);
     // export: the chosen batch brings every session of it; `only` narrows it to the listed participants
     const pidsOf = (x) => x.files["sessions.csv"];
-    const exAll = await buildExport({ batches: ["TEST"] });
-    const exOnly = await buildExport({ batches: ["TEST"], only: ["TF-SH1"] });
+    const exAll = await buildExport({ batches: ["TEST"], includeTest: true });
+    const exOnly = await buildExport({ batches: ["TEST"], includeTest: true, only: ["TF-SH1"] });
+    const exReal = await buildExport({ batches: ["TEST"] });
+    check("export: test sessions (every short-mode session is one) are left out unless includeTest is on", !exReal.files["sessions.csv"].includes("TF-SH1") && !exReal.files["sessions.csv"].includes("TF-SH3") && exReal.files["sessions.csv"].includes("TF-001"));
     check("short: the export of a batch holds its short-mode sessions (marked mode short, with their answer) next to the others", pidsOf(exAll).includes("TF-SH1,TEST,true,short,") && exAll.files["answers.csv"].includes("TF-SH1,q2,") && pidsOf(exAll).includes("TF-SH3"));
     check("export: `only` keeps the listed sessions; the manifest names the batches and the exported participant ids, nothing else",
       pidsOf(exOnly).includes("TF-SH1") && !pidsOf(exOnly).includes("TF-SH3") && exOnly.manifest.participant_ids.join() === "TF-SH1" && exOnly.manifest.batches.join() === "TEST" && !("filter" in exOnly.manifest));
+  }
+
+  // ---------- 11c. test sessions in a main batch never touch the study's slots or the refill queue ----------
+  {
+    await H.batch("TFXM", "main");
+    const slotState = async () => JSON.stringify((await sql`SELECT (SELECT count(*)::int FROM slot_assignments) AS assignments, (SELECT coalesce(max(id), 0)::int FROM slot_assignments) AS max_id,
+      (SELECT count(*)::int FROM slot_assignments WHERE returned_at IS NOT NULL AND dismissed_at IS NULL) AS queue, (SELECT count(*)::int FROM slots) AS slots,
+      (SELECT count(*)::int FROM slots s WHERE NOT EXISTS (SELECT 1 FROM slot_assignments a WHERE a.slot_seq = s.seq)) AS free`)[0]);
+    const before = await slotState();
+    const iss = await issueTokens({ n: 3, batch: "TFXM", test: true }); // no stance / modality: random, chosen at issue
+    const iss2 = await issueTokens({ n: 1, batch: "TFXM", test: true, stance: "direct", modality: "text" });
+    const rows = await sql`SELECT id, participant_id, is_test, stance, modality FROM sessions WHERE participant_id = ANY(${[...iss.rows, ...iss2.rows].map((r) => r.participant_id)})`;
+    for (const r of rows) H.created.push(r.id);
+    check("main batch, test sessions: issued as tests with a condition each (random ones too), before any slot is touched", rows.length === 4 && rows.every((r) => r.is_test && r.stance && r.modality) && (await slotState()) === before);
+    const tokenOf = new Map([...iss.rows, ...iss2.rows].map((r) => [r.participant_id, r.token]));
+    const ids = rows.map((r) => r.id);
+    // consent (it assigns a slot to a real session), progress, a lock and an expiry
+    const tabs = rows.map((r) => ({ r, T: tab({ token: tokenOf.get(r.participant_id) }) }));
+    for (const { T } of tabs) { await T.claim(); await T.consent(); await T.passMic(); await T.event("device_test_done"); }
+    check("consent of main-batch test sessions: no slot assignment, the condition stays the one issued", (await slotState()) === before
+      && (await sql`SELECT count(*)::int AS n FROM slot_assignments WHERE session_id = ANY(${ids}::uuid[])`)[0].n === 0
+      && (await sql`SELECT id, stance, modality FROM sessions WHERE id = ANY(${ids}::uuid[])`).every((x) => { const r = rows.find((y) => y.id === x.id); return x.stance === r.stance && x.modality === r.modality; }));
+    const { lockSession } = await import("../lib/lifecycle.js");
+    await lockSession(rows[0].id, "admin");
+    await sql`UPDATE sessions SET last_activity_at = now() - interval '5 hours' WHERE id = ${rows[1].id}`;
+    await sweep(rows[1].id); // abandoned: a real session would hand its slot back to the refill queue
+    const st = await sql`SELECT id, status FROM sessions WHERE id = ANY(${ids}::uuid[])`;
+    check("a locked and an abandoned test session of a main batch: no slot to hand back, the refill queue and the free slots are as before",
+      st.find((x) => x.id === rows[0].id).status === "locked" && st.find((x) => x.id === rows[1].id).status === "abandoned" && (await slotState()) === before);
+    const cells = JSON.stringify((await sql`SELECT stance, modality, count(*)::int AS n FROM sessions WHERE NOT is_test AND stance IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2`));
+    check("the study's cell counts only know real sessions (test sessions of a main batch are not in them)", !cells.includes(rows[2].id) && (await sql`SELECT count(*)::int AS n FROM sessions WHERE id = ANY(${ids}::uuid[]) AND NOT is_test`)[0].n === 0);
   }
 
   // ---------- 12. audio upload -> verified -> purge (needs Blob credentials) ----------

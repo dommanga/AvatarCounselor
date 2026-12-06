@@ -277,23 +277,26 @@ CREATE TABLE IF NOT EXISTS purge_plans (
 );
 
 -- Batches (Phase 9): every issued link belongs to one. The kind decides what may be issued into it (lib/batches.js):
---   main  = real participants (slots, full mode only, no preset condition, no share link)
---   pilot = test sessions for outside testers (condition and mode chosen per issue, share link always)
---   test  = test sessions of the researcher (condition and mode chosen per issue, share link optional)
--- Batches that already have sessions are created from them: TEST -> test; W<n> or any real session -> main; P* or short sessions -> pilot; else test.
+--   main  = the study's batches (W1, ...). Real sessions: slots, full mode only, no preset condition, no share link.
+--           Test sessions (the 테스트 box at issue, sessions.is_test): full mode, condition preset or random without a slot, share link optional.
+--   pilot = outside testers: condition and mode (full | short) chosen at issue, share link always; every session of it is a test session (is_test),
+--           so it stays out of the study's data whatever was ticked.
+-- Being a test is a property of the session (sessions.is_test), not of the batch.
+-- Batches that already have sessions are created from them: P* or short sessions -> pilot, anything else -> main.
 CREATE TABLE IF NOT EXISTS batches (
   batch_id           text PRIMARY KEY CHECK (batch_id ~ '^[A-Za-z0-9_-]{1,16}$'),
-  kind               text NOT NULL CHECK (kind IN ('main', 'pilot', 'test')),
+  kind               text NOT NULL CHECK (kind IN ('main', 'pilot')),
   default_expires_at timestamptz,
   memo               text,
   created_at         timestamptz NOT NULL DEFAULT now()
 );
+-- an earlier Phase 9 version had a third kind, test: it is a session property now
+UPDATE batches SET kind = 'main' WHERE kind = 'test';
+ALTER TABLE batches DROP CONSTRAINT IF EXISTS batches_kind_check;
+ALTER TABLE batches ADD CONSTRAINT batches_kind_check CHECK (kind IN ('main', 'pilot'));
 INSERT INTO batches (batch_id, kind, memo)
 SELECT batch_id,
-       CASE WHEN batch_id = 'TEST' THEN 'test'
-            WHEN bool_or(NOT is_test) OR batch_id ~ '^W[0-9]+$' THEN 'main'
-            WHEN bool_or(mode = 'short') OR batch_id ~* '^P' THEN 'pilot'
-            ELSE 'test' END,
+       CASE WHEN bool_or(mode = 'short') OR batch_id ~* '^P' THEN 'pilot' ELSE 'main' END,
        'created from the sessions already in it (Phase 9)'
 FROM sessions GROUP BY batch_id
 ON CONFLICT (batch_id) DO NOTHING;

@@ -161,23 +161,28 @@ try {
   };
   const mine = (rows) => rows.filter((x) => x.participant_id.startsWith("TDATA-X"));
   const lst = await get("export_list", { batches: "TDATAX" });
-  check("export list: one row per session of the chosen batch (status, mode, condition, completed time, valid, flags)", lst.code === 200 && mine(lst.sessions).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2,TDATA-X3"
-    && ["status", "mode", "stance", "modality", "completed_at", "valid", "flags"].every((k) => k in lst.sessions[0]) && lst.sessions.find((r) => r.participant_id === "TDATA-X1").status === "completed" && lst.sessions.find((r) => r.participant_id === "TDATA-X2").status === "in_progress");
+  const lstT = await get("export_list", { batches: "TDATAX", test: "1" });
+  check("export list: one row per real session of the chosen batch (status, mode, condition, completed time, valid, flags); test sessions come only with the toggle", lst.code === 200 && mine(lst.sessions).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2"
+    && mine(lstT.sessions).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2,TDATA-X3" && ["status", "mode", "stance", "modality", "completed_at", "valid", "flags"].every((k) => k in lst.sessions[0])
+    && lst.sessions.find((r) => r.participant_id === "TDATA-X1").status === "completed" && lst.sessions.find((r) => r.participant_id === "TDATA-X2").status === "in_progress");
   check("export list without a batch is refused", (await get("export_list", {})).code === 400);
-  const d0 = await exportTo({ batches: ["TDATAX"] });
+  const d0 = await exportTo({ batches: ["TDATAX"], include_test: true });
   check("export: zip with every file", d0.r.code === 200 && /zip/.test(d0.r.headers["content-type"]) && /attachment/.test(d0.r.headers["content-disposition"])
     && ["sessions.csv", "responses_long.csv", "responses_wide.csv", "answers.csv", "events.csv", "feedback_timing.csv", "feedback_audio.csv", "codebook.csv", "survey_items.json", "manifest.json"].every((n) => names(d0.f).includes(n)));
   const sess0 = csvRows(unzip(d0.f, "sessions.csv"));
-  check("the chosen batch exports every session of it, whatever status or kind (completed, in progress, test)", mine(sess0).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2,TDATA-X3" && sess0.every((r) => r.batch_id === "TDATAX"));
-  const noReason = await exportTo({ batches: ["TDATAX"], only: ["TDATA-X1", "TDATA-X2"] });
+  check("the chosen batch exports its sessions whatever their status; the test session only with include_test", mine(sess0).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2,TDATA-X3" && sess0.every((r) => r.batch_id === "TDATAX")
+    && mine(csvRows(unzip((await exportTo({ batches: ["TDATAX"] })).f, "sessions.csv"))).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2");
+  const noReason = await exportTo({ batches: ["TDATAX"], include_test: true, only: ["TDATA-X1", "TDATA-X2"] });
   check("leaving a session out needs a reason (400, Korean message)", noReason.r.code === 400 && /사유/.test(noReason.r.error));
-  const di = await exportTo({ batches: ["TDATAX"], only: ["TDATA-X1", "TDATA-X2"], reason: "테스트 세션은 분석에서 제외" });
+  const hiddenTest = await exportTo({ batches: ["TDATAX"], only: ["TDATA-X1", "TDATA-X2"] });
+  check("a test session that is hidden by the toggle is not 'left out': no reason is asked for", hiddenTest.r.code === 200);
+  const di = await exportTo({ batches: ["TDATAX"], include_test: true, only: ["TDATA-X1", "TDATA-X2"], reason: "테스트 세션은 분석에서 제외" });
   check("`only` keeps the listed sessions; the one left out is not in the zip", mine(csvRows(unzip(di.f, "sessions.csv"))).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2" && !unzip(di.f, "answers.csv").toString("utf8").includes("TDATA-X3"));
   const exAudit = (await sql`SELECT detail FROM audit_log WHERE action = 'exported' AND detail -> 'excluded' @> '["TDATA-X3"]'::jsonb ORDER BY id DESC LIMIT 1`)[0]?.detail;
-  check("the export audit entry records the batches, the sessions left out and the reason", exAudit?.batches?.join() === "TDATAX" && exAudit.excluded.join() === "TDATA-X3" && exAudit.excluded_reason === "테스트 세션은 분석에서 제외" && exAudit.sessions === 2);
+  check("the export audit entry records the batches, the sessions left out and the reason", exAudit?.batches?.join() === "TDATAX" && exAudit.excluded.join() === "TDATA-X3" && exAudit.excluded_reason === "테스트 세션은 분석에서 제외" && exAudit.sessions === 2 && exAudit.include_test === true);
   const manI = JSON.parse(unzip(di.f, "manifest.json").toString("utf8"));
   check("manifest: the chosen batches and the exported participant ids only (no filter)", manI.batches.join() === "TDATAX" && manI.participant_ids.join() === "TDATA-X1,TDATA-X2" && !("filter" in manI));
-  check("export refuses an empty choice, an unknown batch's ids and ids outside the chosen batches",
+  check("export refuses an empty choice, ids outside the chosen batches and an empty selection",
     (await exportTo({ batches: [] })).r.code === 400 && (await exportTo({ batches: ["TDATAX"], only: ["TDATA-X1", "TDATA-ZZZ"], reason: "x1" })).r.code === 400 && (await exportTo({ batches: ["TDATAX"], only: [], reason: "xx" })).r.code === 400);
   const sr = mine(sess0)[0];
   check("sessions.csv carries condition, config summary and flags", sr.stance === "direct" && sr.modality === "text" && sr.llm_model === "m-test" && sr.stage1_sha256 === "h1" && sr.stage2_sha256 === "h2" && sr.commit_sha === "abc123" && sr.valid === "true" && "stt_quality" in sr && "resumed" in sr);
@@ -219,17 +224,17 @@ try {
   }
   check("unknown field refused", (await ext("status", { participant_ids: ["S1-001"], extra: 1 })).code === 400);
   check("status validates the id list", (await ext("status", { participant_ids: [] })).code === 400 && (await ext("status", { participant_ids: ["a b"] })).code === 400);
-  await H.batch("TDATAAPI", "main"); await H.batch("TDATAAPIT", "test"); await H.batch("TDATAAPIP", "pilot");
+  await H.batch("TDATAAPI", "main"); await H.batch("TDATAAPIP", "pilot");
   const iss = await ext("issue", { n: 2, batch_id: "TDATAAPI" });
   for (const r of await sql`SELECT id FROM sessions WHERE batch_id = 'TDATAAPI'`) H.created.push(r.id);
   check("issue: [{participant_id, link}] with real S1- ids, audit actor 'api'", iss.code === 200 && iss.rows.length === 2 && iss.rows.every((r) => /^S1-\d{3}$/.test(r.participant_id) && /\/s\/[\w-]{20,}$/.test(r.link))
     && (await sql`SELECT count(*)::int AS n FROM audit_log WHERE actor = 'api' AND action = 'issued' AND session_id = ANY(${H.created}::uuid[])`)[0].n === 2);
   check("issue validates input (no n, bad batch)", (await ext("issue", { batch_id: "TDATAAPI" })).code === 400 && (await ext("issue", { n: 1, batch_id: "bad batch!" })).code === 400);
-  const nTest = (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id IN ('TDATAAPIT', 'TDATAAPIP')`)[0].n;
-  const refusedKinds = [await ext("issue", { n: 1, batch_id: "TDATAAPIT" }), await ext("issue", { n: 1, batch_id: "TDATAAPIP" }), await ext("issue", { n: 1, batch_id: "TDATAAPI-NEW" })];
-  check("external issue takes main batches only: a test or pilot batch is refused (403), an unknown one is not created (400); nothing is issued",
-    refusedKinds[0].code === 403 && refusedKinds[1].code === 403 && refusedKinds[2].code === 400 && (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id IN ('TDATAAPIT', 'TDATAAPIP')`)[0].n === nTest
-    && (await sql`SELECT count(*)::int AS n FROM batches WHERE batch_id = 'TDATAAPI-NEW'`)[0].n === 0, refusedKinds.map((r) => `${r.code} ${r.error ?? ""}`).join(" | "));
+  const nPilot = (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id = 'TDATAAPIP'`)[0].n;
+  const refusedKinds = [await ext("issue", { n: 1, batch_id: "TDATAAPIP" }), await ext("issue", { n: 1, batch_id: "TDATAAPI-NEW" }), await ext("issue", { n: 1, batch_id: "TDATAAPI", test: true })];
+  check("external issue takes real sessions of main batches only: a pilot batch is refused (403), an unknown batch is not created (400), a test flag is an unknown field (400); nothing is issued",
+    refusedKinds[0].code === 403 && refusedKinds[1].code === 400 && refusedKinds[2].code === 400 && (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id = 'TDATAAPIP'`)[0].n === nPilot
+    && (await sql`SELECT count(*)::int AS n FROM batches WHERE batch_id = 'TDATAAPI-NEW'`)[0].n === 0 && (await sql`SELECT count(*)::int AS n FROM sessions WHERE batch_id = 'TDATAAPI' AND is_test`)[0].n === 0, refusedKinds.map((r) => `${r.code} ${r.error ?? ""}`).join(" | "));
   for (const a of ["purge", "purge_preview", "purge_execute", "resume", "condition", "extend", "export"]) check(`external API has no ${a}`, (await ext(a, {})).code === 404);
   check("external API: wrong method -> 404", (await ext("status", {}, SECRET, "GET")).code === 404);
   for (let i = 0; i < 30; i++) await sql`INSERT INTO audit_log (actor, action) VALUES ('api', 'api_status')`;

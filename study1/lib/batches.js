@@ -1,17 +1,18 @@
-// Batches: the unit of issuing and exporting. The kind of a batch decides what can be issued into it; the server
-// enforces it (issueTokens), so /admin, the CLI and the external API all follow the same rules.
-//   main  : real participants. is_test = false, slots assign the condition, full mode only, no share link
-//   pilot : outside testers. is_test = true, stance + modality chosen at issue, mode (full | short) chosen at issue, share link always
-//   test  : the researcher's tests. is_test = true, stance + modality chosen at issue, mode chosen at issue, share link optional
+// Batches: the unit of issuing and exporting. The kind of a batch, and whether the session is a test (sessions.is_test, the 테스트
+// box at issue), decide what can be issued; the server enforces it (issueTokens), so /admin, the CLI and the external API all follow
+// the same rules.
+//   main batch, real session : slots assign the condition, full mode only, no preset condition, no share link
+//   main batch, test session : full mode only; condition preset, or random without touching a slot (neither stance nor modality given); share link optional
+//   pilot batch              : condition preset, mode full | short per issue, share link always; always a test session (kept out of the study's data)
+// Short mode is for pilot batches (and the database refuses it for anything that is not a test session).
 
 import { db } from "./db.js";
 
-export const BATCH_KINDS = ["main", "pilot", "test"];
-export const KIND_LABEL = { main: "본 실험", pilot: "파일럿", test: "테스트" };
+export const BATCH_KINDS = ["main", "pilot"];
+export const KIND_LABEL = { main: "본 실험", pilot: "파일럿" };
 export const BATCH_RULES = {
-  main: { isTest: false, presetCondition: false, modes: ["full"], share: "never" },
-  pilot: { isTest: true, presetCondition: true, modes: ["full", "short"], share: "always" },
-  test: { isTest: true, presetCondition: true, modes: ["full", "short"], share: "optional" },
+  main: { modes: ["full"] },
+  pilot: { modes: ["full", "short"], alwaysTest: true, share: "always", presetCondition: true },
 };
 export const BATCH_ID_RE = /^[A-Za-z0-9_-]{1,16}$/;
 
@@ -24,12 +25,9 @@ const needsInit = async (fn) => {
   }
 };
 
-// The rule schema.sql uses to create batches from existing sessions (also used to plan moving misplaced test sessions).
-export function inferKind({ batchId, hasReal, hasShort }) {
-  if (batchId === "TEST") return "test";
-  if (hasReal || /^W[0-9]+$/.test(batchId)) return "main";
-  if (hasShort || /^P/i.test(batchId)) return "pilot";
-  return "test";
+// The rule schema.sql uses to create batches from existing sessions: P* or short sessions -> pilot, anything else -> main.
+export function inferKind({ batchId, hasShort }) {
+  return hasShort || /^P/i.test(batchId) ? "pilot" : "main";
 }
 
 export async function getBatch(batchId) {
