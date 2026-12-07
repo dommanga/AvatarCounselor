@@ -166,6 +166,18 @@ try {
     && mine(lstT.sessions).map((r) => r.participant_id).join() === "TDATA-X1,TDATA-X2,TDATA-X3" && ["status", "mode", "stance", "modality", "completed_at", "valid", "flags"].every((k) => k in lst.sessions[0])
     && lst.sessions.find((r) => r.participant_id === "TDATA-X1").status === "completed" && lst.sessions.find((r) => r.participant_id === "TDATA-X2").status === "in_progress");
   check("export list without a batch is refused", (await get("export_list", {})).code === 400);
+  // a pilot batch: its sessions (all tests) are listed and exported whatever the toggle says; the toggle only concerns test sessions of main batches
+  await H.batch("TDATAXP", "pilot");
+  const PS = await mkSession("TDATA-XP1", { batch: "TDATAXP", test: true });
+  const lstP = await get("export_list", { batches: "TDATAXP" });
+  const lstMix = await get("export_list", { batches: "TDATAX,TDATAXP" });
+  const zipP = await exportTo({ batches: ["TDATAXP"] });
+  const zipMix = await exportTo({ batches: ["TDATAX", "TDATAXP"] });
+  check("export, pilot batch: its test session is listed and exported without the 테스트 세션 포함 toggle", mine(lstP.sessions).map((r) => r.participant_id).join() === "TDATA-XP1" && lstP.sessions.length === 1
+    && csvRows(unzip(zipP.f, "sessions.csv")).map((r) => r.participant_id).join() === "TDATA-XP1");
+  check("export, a main and a pilot batch together, toggle off: the pilot session and the real main sessions come, the test session of the main batch does not", lstMix.sessions.map((r) => r.participant_id).sort().join() === "TDATA-X1,TDATA-X2,TDATA-XP1"
+    && csvRows(unzip(zipMix.f, "sessions.csv")).map((r) => r.participant_id).sort().join() === "TDATA-X1,TDATA-X2,TDATA-XP1");
+  fs.rmSync(path.dirname(zipP.f), { recursive: true, force: true }); fs.rmSync(path.dirname(zipMix.f), { recursive: true, force: true });
   const d0 = await exportTo({ batches: ["TDATAX"], include_test: true });
   check("export: zip with every file", d0.r.code === 200 && /zip/.test(d0.r.headers["content-type"]) && /attachment/.test(d0.r.headers["content-disposition"])
     && ["sessions.csv", "responses_long.csv", "responses_wide.csv", "answers.csv", "events.csv", "feedback_timing.csv", "feedback_audio.csv", "codebook.csv", "survey_items.json", "manifest.json"].every((n) => names(d0.f).includes(n)));

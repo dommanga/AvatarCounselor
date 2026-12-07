@@ -239,7 +239,7 @@
         <div class="toolbar"><span class="muted">배치</span><span id="xBatches"></span></div>
         <div id="xListBox" class="hidden">
           <div class="toolbar">
-            <label class="inline" title="테스트 세션(테스트 체크로 발급한 것, 파일럿 배치의 모든 세션)은 기본으로 빠집니다"><input type="checkbox" id="xTest" />테스트 세션 포함</label>
+            <label class="inline" title="main 배치의 테스트 세션(테스트 체크로 발급한 것)은 기본으로 빠집니다. 파일럿 배치의 세션은 이 토글과 상관없이 나옵니다"><input type="checkbox" id="xTest" />테스트 세션 포함</label>
           <label class="inline">상태 <select id="xFStatus"><option value="">전체</option></select></label>
             <label class="inline">모드 <select id="xFMode"><option value="">전체</option><option value="full">전체 모드</option><option value="short">짧은 모드</option></select></label>
             <button type="button" id="xAll">전체 선택</button><button type="button" id="xNone">전체 해제</button>
@@ -249,7 +249,7 @@
         </div>
         <div class="toolbar" style="margin-top:12px"><button class="primary" id="xGo" disabled>내보내기 (zip)</button><span class="muted" id="xNote"></span></div>
         <div class="err" id="xErr"></div>
-        <p class="muted">고른 배치의 세션이 모두 선택된 상태로 나옵니다. 테스트 세션(테스트 체크로 발급한 것, 파일럿 배치의 모든 세션)은 [테스트 세션 포함]을 켜야 목록에 나옵니다. 체크를 해제한 세션은 내보내기에서 빠지고, 빠진 세션과 사유는 감사 로그에 남습니다. manifest.json에는 고른 배치와 내보낸 participant_id 목록만 들어갑니다. 답변 transcript에는 참가자가 말한 고유명사가 있을 수 있습니다.</p>
+        <p class="muted">고른 배치의 세션이 모두 선택된 상태로 나옵니다. main 배치의 테스트 세션(테스트 체크로 발급한 것)은 [테스트 세션 포함]을 켜야 목록에 나옵니다. 파일럿 배치를 고르면 그 배치의 세션은 토글과 상관없이 나옵니다. 체크를 해제한 세션은 내보내기에서 빠지고, 빠진 세션과 사유는 감사 로그에 남습니다. manifest.json에는 고른 배치와 내보낸 participant_id 목록만 들어갑니다. 답변 transcript에는 참가자가 말한 고유명사가 있을 수 있습니다.</p>
       </section>
 
       <section id="v-audit" class="hidden">

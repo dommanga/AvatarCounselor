@@ -84,10 +84,10 @@ completions / target, in progress, returned slots before/after exposure, refill 
 - **파기**: audio, or data of 'destroy'-choice sessions that ended early. The researcher picks the scope (all / one batch / chosen
   sessions), [대상 미리보기] stores a plan (valid 30 minutes), the number of its sessions is typed in, and only that plan's sessions are
   processed (`lib/purge.js`: plan / checkPlan / executePlan). Plan and result go to `audit_log`. Claude Code never calls these routes.
-- **내보내기**: choose one or more batches (`테스트 세션 포함` is off at first: test sessions, and so every pilot-batch session, are listed and exported only with it), the sessions are listed (participant_id, status, mode, condition, completed time, valid, flags) with a status and a mode filter and select all / none; all are selected at first, and a session whose box is unchecked stays out of the zip (a reason is asked for and written to `audit_log` with the participant ids left out). One zip from `lib/export.js`, shared with `npm run export -- --batch W1 [--batch W2] [--include-test] [--only S1-001,S1-004 --reason "…"] [--out file]`:
+- **내보내기**: choose one or more batches (`테스트 세션 포함` is off at first and concerns the test sessions of main batches only; the sessions of a pilot batch are always listed and exported), the sessions are listed (participant_id, status, mode, condition, completed time, valid, flags) with a status and a mode filter and select all / none; all are selected at first, and a session whose box is unchecked stays out of the zip (a reason is asked for and written to `audit_log` with the participant ids left out). One zip from `lib/export.js`, shared with `npm run export -- --batch W1 [--batch W2] [--include-test] [--only S1-001,S1-004 --reason "…"] [--out file]`:
   sessions.csv, responses_long.csv, responses_wide.csv (raw scores, no reverse coding), answers.csv, events.csv, feedback_timing.csv,
   feedback_audio.csv (metadata only), codebook.csv, survey_items.json, manifest.json (`export_schema`, the chosen `batches`, the exported `participant_ids`, survey versions, commit
-  SHAs, rows per file). Every real session of the chosen batches, whatever its status (test sessions with `--include-test`). CSVs are UTF-8 with BOM. Column names are pinned: change one and raise
+  SHAs, rows per file). Every real session of the chosen batches, whatever its status, and every session of a pilot batch (test sessions of main batches with `--include-test`). CSVs are UTF-8 with BOM. Column names are pinned: change one and raise
   `EXPORT_SCHEMA` (`npm run test:unit` fails otherwise). Transcripts may contain proper nouns the participant said.
 - **External API** (for a later Apps Script): `POST /api/external/issue {n, batch_id, expires_at?}` and `POST /api/external/status
   {participant_ids}`; header `X-Admin-Secret` = `ADMIN_API_SECRET` (separate from the login password; unset = API off). Requests with
@@ -161,7 +161,7 @@ Existing batches are created from their sessions by `npm run db:init` (P* or sho
 A test or pilot session issued with mode short (the 모드 select on /admin's issue screen, `--mode short`) runs answering instructions → question →
 self-rating → feedback → end: no consent screen, device test, pre-survey, notice, scenario, post-survey or debriefing.
 `sessions.mode` is set at issuance only; the server refuses it outside pilot batches (lib/issue.js), the database refuses it
-too (`mode = 'full' OR is_test`), and the short-mode routes check it again. Short-mode sessions are test sessions of a pilot batch: export their batch with 테스트 세션 포함 on (the mode filter on the export screen narrows the list); `Rscript analysis/coding.R calib-pilot --export <zip>` reads
+too (`mode = 'full' OR is_test`), and the short-mode routes check it again. Short-mode sessions are test sessions of a pilot batch: export their batch (listed whatever the 테스트 세션 포함 toggle says; the mode filter on the export screen narrows the list); `Rscript analysis/coding.R calib-pilot --export <zip>` reads
 such a zip for the out-of-sample rubric check.
 
 ### Before the main study

@@ -1,7 +1,7 @@
 // Exports the data as one zip (the same code as the /admin export button: lib/export.js). Read-only.
 //   npm run export -- --batch W1 [--batch W2 …] [--include-test] [--only S1-001,S1-004 …] [--reason "…"] [--out exports/file.zip]
-// --batch (one or more) chooses the batches; every real session of them is exported, whatever its status. --include-test adds the test sessions
-// (the 테스트 box at issue; every pilot-batch session is one).
+// --batch (one or more) chooses the batches; every real session of them is exported, whatever its status, and every session of a pilot batch.
+// --include-test adds the test sessions of main batches (the 테스트 box at issue).
 // --only narrows that to the listed participant ids; the sessions left out are recorded in the audit log with --reason (required then).
 // The zip holds CSVs (UTF-8 with BOM), codebook, survey_items.json and manifest.json (the batches and the exported participant ids).
 // Answer transcripts may contain proper nouns the participant said; keep the file with the research data, not in the repo.

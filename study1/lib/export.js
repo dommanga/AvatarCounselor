@@ -53,7 +53,7 @@ const idList = (x, what) => {
 };
 
 // What the export screen lists for the chosen batches: one row per session with the flags worth a look before exporting.
-// Test sessions (is_test: the 테스트 box, every pilot session) are listed only with includeTest.
+// Test sessions of a main batch (the 테스트 box) are listed only with includeTest; the sessions of a pilot batch (all of them tests) always are.
 // -> [{ participant_id, batch_id, status, mode, stance, modality, completed_at, valid, flags: [codes] }]
 export async function exportCandidates(batches, { includeTest = false } = {}) {
   const list = idList(batches, "배치");
@@ -62,7 +62,7 @@ export async function exportCandidates(batches, { includeTest = false } = {}) {
            s.lock_reason, s.destroy_pending, s.data_purged_at, s.audio_purged_at,
            coalesce(bool_or(a.answer_short), false) AS answer_short, coalesce(bool_or(a.answer_truncated), false) AS answer_truncated, coalesce(bool_or(a.injected), false) AS injected
     FROM sessions s LEFT JOIN answers a ON a.session_id = s.id AND a.question_id <> 'practice'
-    WHERE s.batch_id = ANY(${list}::text[]) AND (${!!includeTest}::boolean OR NOT s.is_test)
+    WHERE s.batch_id = ANY(${list}::text[]) AND (${!!includeTest}::boolean OR NOT s.is_test OR s.batch_id IN (SELECT batch_id FROM batches WHERE kind = 'pilot'))
     GROUP BY s.id ORDER BY s.participant_id`;
   return rows.map((r) => ({
     participant_id: r.participant_id, batch_id: r.batch_id, status: r.status, mode: r.mode, stance: r.stance, modality: r.modality, completed_at: r.completed_at, valid: r.valid, current_stage: r.current_stage,
@@ -78,7 +78,7 @@ export async function buildExport({ batches, only = null, includeTest = false } 
   const keep = only === null ? null : idList(only, "세션");
   const sessions = await sql`
     SELECT * FROM sessions
-    WHERE batch_id = ANY(${chosen}::text[]) AND (${!!includeTest}::boolean OR NOT is_test) AND (${keep}::text[] IS NULL OR participant_id = ANY(${keep}::text[]))
+    WHERE batch_id = ANY(${chosen}::text[]) AND (${!!includeTest}::boolean OR NOT is_test OR batch_id IN (SELECT batch_id FROM batches WHERE kind = 'pilot')) AND (${keep}::text[] IS NULL OR participant_id = ANY(${keep}::text[]))
     ORDER BY participant_id`;
   if (keep) {
     const found = new Set(sessions.map((x) => x.participant_id));
