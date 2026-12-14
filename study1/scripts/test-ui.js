@@ -194,7 +194,7 @@ const fillExpr = (overrides = {}) => `(() => { const ov = ${JSON.stringify(overr
     const num = el.querySelector("input.numinput"), ta = el.querySelector("textarea");
     const set = (input, v) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); };
     if (num) set(num, "25");
-    else if (ta) set(ta, "테스트 응답입니다.");
+    else if (ta) set(ta, "테스트 응답을 입력합니다.");
     else if (radios.length) { let pick = radios[0]; const want = id in ov ? String(ov[id]) : id === "AT1" ? "2" : id === "AT2" ? "8" : null; if (want !== null) pick = radios.find((r) => r.value === want) || pick; pick.click(); }
     else if (checks.length) checks[0].click();
   } })()`;
@@ -931,7 +931,7 @@ try {
   const [fin] = await sql`SELECT status, valid, debriefed_at FROM sessions WHERE id = ${b.id}`;
   check("session completed + valid (AT1 and AT2 answered correctly in the page) + debriefed", fin.status === "completed" && fin.valid === true && fin.debriefed_at !== null);
   const [oe1] = await sql`SELECT value, shown_text FROM responses WHERE session_id = ${b.id} AND item_id = 'OE1'`;
-  check("the wording shown for OE1 is stored with the answer", oe1.shown_text.includes("모두 7점") && oe1.value === "테스트 응답입니다.");
+  check("the wording shown for OE1 is stored with the answer", oe1.shown_text.includes("모두 7점") && oe1.value === "테스트 응답을 입력합니다.");
   const [{ n: nResp }] = await sql`SELECT count(*)::int AS n FROM responses WHERE session_id = ${b.id}`;
   check("one response per item (52), each with its display order", nResp === 52 && (await sql`SELECT count(*)::int AS n FROM responses WHERE session_id = ${b.id} AND display_order IS NULL`)[0].n === 0);
   const [ans] = await sql`SELECT transcript, client_transcript, answer_truncated FROM answers WHERE session_id = ${b.id} AND status = 'done'`;

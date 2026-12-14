@@ -188,7 +188,7 @@ export function fill(block, { failChecks = false, values = {} } = {}) {
       case "single": a[item.id] = plain[0]; break;
       case "multi": a[item.id] = [plain[0]]; break;
       case "number": a[item.id] = Math.min(range[1], Math.max(range[0], 25)); break;
-      case "text": a[item.id] = "테스트 응답입니다."; break;
+      case "text": a[item.id] = "테스트 응답을 입력합니다."; break;
     }
   }
   return a;

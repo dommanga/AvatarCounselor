@@ -92,7 +92,7 @@ export function validateBlock(phase, blockId, answers, order = null, values = {}
       }
       case "text": {
         value = typeof v === "string" ? v.trim() : "";
-        if ([...value].length < OE_MIN_CHARS) return bad(`at least ${OE_MIN_CHARS} characters`);
+        if ([...value.replace(/\s+/g, "")].length < OE_MIN_CHARS) return bad(`at least ${OE_MIN_CHARS} non-whitespace characters`);
         if (value.length > MAX_OE_TEXT) return bad("too long");
         break;
       }

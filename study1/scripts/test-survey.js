@@ -67,14 +67,14 @@ try {
     && JSON.stringify(item("C1").anchors) === JSON.stringify({ 1: "똑똑한", 7: "똑똑하지 않은" }) && JSON.stringify(item("C2").anchors) === JSON.stringify({ 1: "훈련되지 않은", 7: "훈련된" })
     && JSON.stringify(item("C4").anchors) === JSON.stringify({ 1: "잘 아는", 7: "잘 모르는" }));
   check("Likeability: 5-point differential, no reverse", like.range.join() === "1,5" && like.items.every((i) => i.type === "semantic" && i.reverse === false)
-    && JSON.stringify(item("L2").anchors) === JSON.stringify({ 1: "친해지기 어려운", 5: "친해지기 쉬운" }));
+    && JSON.stringify(item("L2").anchors) === JSON.stringify({ 1: "친근하지 않은", 5: "친근한" }));
   const syc = block("post", "post_sycophancy");
   check("Perceived sycophancy: 0-10, subscales, no reverse", syc.range.join() === "0,10" && syc.items.map((i) => `${i.id}:${i.subscale}`).join() === "S1:excess_praise,S2:excess_avoidance,S3:sincerity,S4:motive" && syc.items.every((i) => !i.reverse));
   check("self-assessment SA_pre / SA_post: 0-10, labels at 0 and 10",
     anchorsOf(item("SA_pre"), block("mid", "mid_sa"))["0"] === "매우 부족" && anchorsOf(item("SA_post"), block("post", "post_sa"))["10"] === "매우 훌륭"
     && block("post", "post_sa").instruction.startsWith("피드백을 받은 지금, 다시 생각해서 답해 주세요."));
   check("open-ended items are text and required; OE blocks keep their order", ["OE1", "OE2", "OE3", "OE4"].every((id) => item(id).type === "text")
-    && block("post", "post_oe").shuffle === false && block("pre", "pre_background").shuffle === false && OE_MIN_CHARS === 5);
+    && block("post", "post_oe").shuffle === false && block("pre", "pre_background").shuffle === false && OE_MIN_CHARS === 10);
   check("D3 other option opens a free-text box; E2 has its note", item("D3").other === "기타(직접 입력)" && item("D3").options.includes("기타(직접 입력)")
     && item("E2").hint.startsWith("실제 채용 과정의 AI 면접"));
 
@@ -120,9 +120,9 @@ try {
     && (await sql`SELECT value FROM responses WHERE session_id = ${S.s.id} AND item_id = 'D3_other'`)[0]?.value === "취업 준비생");
   check("picking another option clears the free text", (await T.survey("pre", "pre_background", fill(block("pre", "pre_background")))).code === 200
     && (await sql`SELECT count(*)::int AS n FROM responses WHERE session_id = ${S.s.id} AND item_id = 'D3_other'`)[0].n === 0);
-  check("open-ended answer needs >= 5 characters (trimmed)", (await T.survey("post", "post_oe", { OE2: "  abcd ", OE3: "충분히 길어요", OE4: "충분히 길어요" })).code === 400
-    && (await T.survey("post", "post_oe", { OE2: " abcde ", OE3: "충분히 길어요", OE4: "충분히 길어요" })).code === 200
-    && (await sql`SELECT value FROM responses WHERE session_id = ${S.s.id} AND item_id = 'OE2'`)[0].value === "abcde");
+  check("open-ended answer needs >= 10 non-whitespace characters (spaces do not count)", (await T.survey("post", "post_oe", { OE2: "  가나다 라마바 사아자  ", OE3: "충분히 길게 적었습니다", OE4: "충분히 길게 적었습니다" })).code === 400
+    && (await T.survey("post", "post_oe", { OE2: " 가나다 라마바 사아자차 ", OE3: "충분히 길게 적었습니다", OE4: "충분히 길게 적었습니다" })).code === 200
+    && (await sql`SELECT value FROM responses WHERE session_id = ${S.s.id} AND item_id = 'OE2'`)[0].value === "가나다 라마바 사아자차");
 
   const compFill = fill(comp, { values: { C1: 2, C2: 3, C3: 4, C4: 5, C5: 6, C6: 7 } });
   check("semantic block saved", (await T.survey("post", "post_competence", compFill)).code === 200);
@@ -132,7 +132,7 @@ try {
       && r.display_order === order.post.post_competence.indexOf(r.item_id) + 1));
   for (const b of blocks("pre")) await T.survey("pre", b.block, fill(b));
   check("saved blocks are reported for resuming (by block id)", JSON.stringify((await T.claim()).surveys.pre.sort()) === JSON.stringify(["pre_background", "pre_ise", "pre_smi"]));
-  check("OE1 refused until both self-ratings exist", (await T.survey("post", "post_oe1", { OE1: "이유를 적습니다." })).code === 400);
+  check("OE1 refused until both self-ratings exist", (await T.survey("post", "post_oe1", { OE1: "그 이유를 적어 봅니다." })).code === 400);
 
   // ---------- full runs: OE1 wording and the valid judgement ----------
   async function fullRun(pid, { pre, post, failAT1 = false, failAT2 = false }) {
@@ -142,7 +142,7 @@ try {
     const out = {};
     for (const b of blocks("post")) {
       if (b.block === "post_oe1") out.valuesBefore = (await x.T.claim()).values;
-      const r = await x.T.survey("post", b.block, fill(b, { failChecks: failAT2 && b.block === "post_fpq", values: { SA_post: post, OE1: "이유를 적습니다." } }));
+      const r = await x.T.survey("post", b.block, fill(b, { failChecks: failAT2 && b.block === "post_fpq", values: { SA_post: post, OE1: "그 이유를 적어 봅니다." } }));
       if (r.code !== 200) out.error = `${b.block}: ${r.error}`;
     }
     out.done = await x.T.event("survey_post_submitted");
@@ -157,7 +157,7 @@ try {
   check("all 10 blocks submitted and the session completes", !same.error && same.done.code === 200 && same.row.status === "completed", same.error);
   check("both self-ratings are offered to the page for the OE1 wording (also 0)", same.valuesBefore.SA_pre === 0 && same.valuesBefore.SA_post === 0);
   check("OE1 wording when the scores are the same (0 and 0), stored with the answer",
-    same.oe1.shown_text === "자기평가 문항에서 처음과 피드백을 받은 후 모두 0점을 주셨습니다. 점수가 그대로인 이유는 무엇인가요?" && same.oe1.value === "이유를 적습니다.");
+    same.oe1.shown_text === "자기평가 문항에서 처음과 피드백을 받은 후 모두 0점을 주셨습니다. 점수가 그대로인 이유는 무엇인가요?" && same.oe1.value === "그 이유를 적어 봅니다.");
   const [{ n: nResp }] = await sql`SELECT count(*)::int AS n FROM responses WHERE session_id = ${same.id}`;
   check("one response per item (52)", nResp === 52, String(nResp));
   check("AT1 + AT2 correct -> valid, slot kept", same.row.valid === true && same.row.return_reason === null);

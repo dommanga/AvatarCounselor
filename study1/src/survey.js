@@ -68,7 +68,7 @@ function itemHtml(block, item, ctx) {
 }
 
 // ctx: { values: earlier answers {item_id: value}, oeMinChars }
-export function renderSurveyBlock(container, block, { values = {}, oeMinChars = 5 } = {}) {
+export function renderSurveyBlock(container, block, { values = {}, oeMinChars = 10 } = {}) {
   const ctx = { values, oeMinChars };
   const groups = new Map((block.groups || []).map((g) => [g.id, g]));
   let html = block.stem ? `<div class="blockstem">${richText(block.stem)}</div>` : "";
@@ -119,7 +119,7 @@ export function renderSurveyBlock(container, block, { values = {}, oeMinChars = 
         v = n >= min && n <= max ? n : undefined;
       } else if (type === "text") {
         const t = byName(item.id)[0].value.trim();
-        v = [...t].length >= oeMinChars ? t : undefined;
+        v = [...t.replace(/\s+/g, "")].length >= oeMinChars ? t : undefined;
       }
       let ok = v !== undefined;
       if (ok) answers[item.id] = v;

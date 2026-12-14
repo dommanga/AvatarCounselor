@@ -25,7 +25,7 @@ export const LOADING_TIMEOUT_MS = 90_000;     // loading screen longer than this
 export const AUDIO_CHUNK_MS = 5_000;          // MediaRecorder timeslice
 
 export const MIC_TEST_MIN_CHARS = 10;       // device test: the recognized sentence needs this many non-whitespace characters before the participant can go on
-export const OE_MIN_CHARS = 5;                // open-ended survey answers: minimum characters (trimmed)
+export const OE_MIN_CHARS = 10;               // open-ended survey answers: minimum non-whitespace characters
 
 // Voice feedback (ElevenLabs text-to-speech). Fixed here and snapshotted into each voice session's config.
 // modelId is PROVISIONAL: the researcher picks it after listening to the samples (npm run voice-eval);
