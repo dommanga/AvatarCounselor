@@ -116,8 +116,8 @@ export const COPY = {
   // thinkMs / answerMs: THINK_TIME_MS / ANSWER_MAX_MS (config.js), as the session payload carries them
   qguideItems: (thinkMs, answerMs) => [
     "질문에는 본인의 실제 경험을 바탕으로 답변해 주세요. 학교, 일, 동아리, 개인 활동 등 어떤 경험이든 괜찮습니다.",
-    `다음 화면에 질문이 나오면 ${formatDuration(thinkMs)} 동안 답변을 준비할 수 있습니다. 준비가 되면 **답변 시작**을 눌러 바로 시작할 수 있고, 시간이 지나면 답변이 자동으로 시작됩니다.`,
-    `답변은 최대 ${formatDuration(answerMs)}이며, 한 번만 할 수 있습니다. 그 전에 답변을 마치면 **답변 완료**를 눌러 주세요.`,
+    `다음 화면에 질문이 나오면 **${formatDuration(thinkMs)}** 동안 답변을 준비할 수 있습니다. 준비가 되면 **답변 시작**을 눌러 바로 시작할 수 있고, 시간이 지나면 답변이 자동으로 시작됩니다.`,
+    `답변은 최대 **${formatDuration(answerMs)}**이며, 한 번만 할 수 있습니다. 그 전에 답변을 마치면 **답변 완료**를 눌러 주세요.`,
   ],
   qguideStart: "시작하기",
 
