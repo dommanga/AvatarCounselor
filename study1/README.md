@@ -51,7 +51,8 @@ researcher's spreadsheet.
   Feedback is generated once per question and never regenerated for display.
 - **Voice condition** (ElevenLabs, `lib/tts.js`, settings in `TTS` in `lib/config.js`): once Stage 2 has produced the
   text the server normalizes it (minimal rules, `tts-text-v1`), synthesizes it (2 retries), stores
-  `{env}/{session}/q2/feedback.mp3` in the private Blob store and writes a `feedback_audio` row (text before / after,
+  `{env}/{session}/q2/{answer_id}/feedback.mp3` in the private Blob store (one file per answer row; rows made before
+  Dec 2026 have `{env}/{session}/q2/feedback.mp3`, and every reader takes the pathname from the row) and writes a `feedback_audio` row (text before / after,
   rules, chars, audio seconds, latencies, attempts, model, voice, settings). The answer row stays `pending` until the audio
   exists. If the TTS still fails the session is locked (`tts_error`) and the slot returned unexposed — the text is never
   offered instead. The page gets the audio through `GET feedback_audio` (claim key required) and never any text;
@@ -117,10 +118,30 @@ the qualitative-coding and STAR-agreement spreadsheet tools and their validation
     npm run test:unit                                 # offline: zip, export column pinning, personal-field check, external API gate
     npm run test:data                                 # voice check, purge, export, external API (test branch)
     npm run export -- --batch W1 [--batch …] [--include-test] [--only <participant ids> --reason "…"]   # zip of the data (read-only)
+    npm run export-coach-audio -- [--prefix test|preview|production] [--prod] [--batch W1 …] [--include-test] [--out analysis/data/coach_audio]   # the coach's mp3 + TTS text + manifest.csv (read-only; see below)
     npm run test:safety                               # guards: tests refuse off the test branch, purge only from a plan
     npm run purge-audio -- --plan                     # list the sessions whose audio would go ([--batch W1] [--include-test]; writes purge-plans/)
     npm run purge-withdrawn -- --plan                 # list the 'destroy'-choice sessions that ended early whose data would go
     npm run purge-… -- --execute <plan file> --host <endpoint>   # the researcher only; processes exactly that plan
+### Coach audio (acoustic analysis)
+The coach's spoken feedback (`feedback_audio`, voice condition) is research data: it is kept, `purge-audio` does not touch it
+(its plan prints `코치 음성 보관: N개 (파기 대상 아님)`), and only `purge-withdrawn` destroys it, for a session whose participant chose
+"destroy" at consent and then did not finish. Its plan also lists, per session, the Blob files under
+`{prefix}/{session}/` that no `feedback_audio` / `audio_chunks` row records ("DB미기록파일"; a function that stored a file and died before writing
+the row leaves one) and destroys them with the session (`--prefix <env>` adds the prefix of the environment the sessions ran in; needs Blob access). The Production, Preview and Development environments share one Blob store; the first path
+segment (`production/`, `preview/`, `test/`) is the only separation, and the tests use a separate store.
+- `npm run export-coach-audio` downloads the mp3 of voice sessions whose feedback is done (not purged, no test sessions unless
+  `--include-test`, every main batch unless `--batch`) to `analysis/data/coach_audio/` (git-ignored): `<participant>__<question>.mp3` (both path formats are read), the exact
+  text sent to the TTS (`.tts.txt`) and `manifest.csv` (participant, session, stance, batch, a hash of the TTS settings recorded with the file,
+  model / voice / format, sha256, `duplicate_rows` when more than one feedback_audio row points at the same question or file). Read-only (DB select, Blob get).
+  `--prefix test` (default) uses `.env.test`; `--prefix preview` needs the shared store's credentials
+  (`vercel env pull .env.blob --environment=preview`, git-ignored) and the dev branch; `--prefix production` needs `--prod` and the main branch.
+- `python analysis/voice/acoustics.py --manifest analysis/data/coach_audio/manifest.csv` (`pip install -r analysis/voice/requirements.txt`) measures
+  duration (raw / trimmed), F0 (Praat autocorrelation, 0.01 s, 75-300 Hz: mean, SD, median, 5th / 95th percentile, mean in semitones re 100 Hz),
+  pauses (-25 dB, 0.25 s / 0.10 s), Hangul syllables of the TTS text, speech and articulation rate, and writes `analysis/output/voice_acoustics_sessions.csv`,
+  `voice_acoustics_summary.csv` (by stance, also without sessions whose text has digits or Latin letters) and `voice_acoustics_params.json`.
+  The parameters are constants at the top of the script.
+
 Destructive scripts refuse to run unless `--host` names the endpoint `DATABASE_URL` points at. On the main (production)
 branch (any endpoint not listed in `scripts/db-roles.json`) they need `--prod` and the count typed in at a terminal.
 Purging has no "everything that qualifies" mode: `--plan` writes the list (session id, participant_id, rows to delete),

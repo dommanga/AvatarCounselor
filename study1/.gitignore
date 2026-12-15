@@ -3,6 +3,7 @@
 purge-plans/
 exports/
 analysis/private/
+analysis/data/
 analysis/output/
 analysis/sim/out/
 analysis/config.local.yml

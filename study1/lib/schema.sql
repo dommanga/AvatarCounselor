@@ -150,7 +150,7 @@ CREATE TABLE IF NOT EXISTS feedback_audio (
   text_original  text NOT NULL,
   text_tts       text NOT NULL,
   rules          jsonb NOT NULL,            -- { version, applied: [{ id, count }] }
-  pathname       text NOT NULL,             -- {env}/{session_uuid}/{question}/feedback.mp3
+  pathname       text NOT NULL,             -- {env}/{session_uuid}/{question}/{answer_id}/feedback.mp3 (older rows: without {answer_id})
   chars          int NOT NULL,              -- length of text_tts
   audio_seconds  numeric(8,3) NOT NULL,     -- from the mp3 frame headers
   tts_latency_ms int NOT NULL,              -- the successful TTS request

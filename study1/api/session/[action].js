@@ -439,7 +439,9 @@ async function makeVoice(s, rowId, question_id, text) {
   const { text: spoken, rules } = normalizeForTts(text);
   const t0 = performance.now();
   const r = await synthesize(spoken);
-  const pathname = `${blobPrefix()}/${s.id}/${question_id}/feedback.mp3`;
+  // one file per answer row (rowId): a second generation for the same question (stale restart, resume after a TTS failure) never overwrites the file of another row.
+  // Rows made before this have {env}/{session}/{question}/feedback.mp3; every reader takes the pathname from the row.
+  const pathname = `${blobPrefix()}/${s.id}/${question_id}/${rowId}/feedback.mp3`;
   const { put } = await import("@vercel/blob");
   await withTtsRetries(() => put(pathname, r.audio, { access: "private", contentType: "audio/mpeg", allowOverwrite: true }));
   const totalMs = Math.round(performance.now() - t0); // every TTS attempt + storing the file

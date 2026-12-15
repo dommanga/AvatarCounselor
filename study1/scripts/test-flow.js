@@ -355,8 +355,8 @@ try {
       fa.model_id === TTS.modelId && fa.voice_id === TTS.voiceId && sameObject(fa.voice_settings, TTS.voiceSettings)
       && fa.output_format === TTS.outputFormat && fa.attempts === 1 && fa.tts_latency_ms > 0 && fa.tts_total_ms >= fa.tts_latency_ms,
       `${fa.chars} chars, ${fa.audio_seconds} s, TTS ${fa.tts_latency_ms} ms, with storing ${fa.tts_total_ms} ms`);
-    check("voice: stored at {env}/{session}/q2/feedback.mp3 in the private Blob store",
-      fa.pathname.endsWith(`/${v.s.id}/q2/feedback.mp3`) && fa.pathname.split("/").length === 4
+    check("voice: stored at {env}/{session}/q2/{answer_id}/feedback.mp3 in the private Blob store",
+      fa.pathname.endsWith(`/${v.s.id}/q2/${fa.answer_id}/feedback.mp3`) && fa.pathname.split("/").length === 5
       && (await (await import("@vercel/blob")).get(fa.pathname, { access: "private", useCache: false }))?.statusCode === 200);
     const served = await V.feedbackAudio();
     const head = served.binary?.subarray(0, 3);
@@ -364,6 +364,20 @@ try {
       served.code === 200 && served.headers["content-type"] === "audio/mpeg" && served.headers["cache-control"].includes("no-store")
       && (head.toString("latin1") === "ID3" || head[0] === 0xff) && served.binary.length > 5000);
     check("voice: the served mp3 is as long as the recorded audio_seconds", Math.abs(mp3DurationSeconds(served.binary) - Number(fa.audio_seconds)) < 0.01);
+    {
+      // a row made before the answer_id was in the path (…/q2/feedback.mp3) is played the same way: every reader takes the pathname from the row
+      const { put, del } = await import("@vercel/blob");
+      const legacy = fa.pathname.replace(/\/q2\/\d+\/feedback\.mp3$/, "/q2/feedback.mp3");
+      await put(legacy, served.binary, { access: "private", contentType: "audio/mpeg", allowOverwrite: true });
+      await sql`UPDATE feedback_audio SET pathname = ${legacy} WHERE answer_id = ${fa.answer_id}`;
+      try {
+        const old = await V.feedbackAudio();
+        check("voice: a row with the old path (without answer_id) is played the same way", legacy !== fa.pathname && old.code === 200 && Buffer.compare(old.binary, served.binary) === 0);
+      } finally {
+        await sql`UPDATE feedback_audio SET pathname = ${fa.pathname} WHERE answer_id = ${fa.answer_id}`;
+        await del([legacy]).catch(() => {});
+      }
+    }
     check("voice: another window of the session gets nothing (409), neither does a wrong token (401), nor a text session (404)",
       (await tab(v.s).feedbackAudio()).code === 409 && (await tab({ token: "x".repeat(43) }).feedbackAudio()).code === 401 && (await ts.T.feedbackAudio()).code === 404);
 

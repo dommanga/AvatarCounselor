@@ -55,6 +55,16 @@ check("--prod is refused on the dev branch", refused(run("db-reset.js", ["--prod
 check("db:reset on dev without --host refuses", refused(run("db-reset.js", [], { DATABASE_URL: url(roles.dev) })));
 check("gen-slots on dev with a wrong --host refuses", refused(run("gen-slots.js", ["--host", "ep-other"], { DATABASE_URL: url(roles.dev) })));
 
+// ---------- A2b. export-coach-audio (read-only) reads a prefix only together with its own database ----------
+{
+  const MAINDB = { DATABASE_URL: url("ep-main-fake-000001") }, DEVDB = { DATABASE_URL: url(roles.dev) };
+  check("export-coach-audio: an unknown --prefix is refused", refused(run("export-coach-audio.js", ["--prefix", "local"], DEVDB), /--prefix must be/));
+  check("export-coach-audio: --prefix production without --prod is refused", refused(run("export-coach-audio.js", ["--prefix", "production"], MAINDB), /needs --prod/));
+  check("export-coach-audio: --prod with another prefix is refused", refused(run("export-coach-audio.js", ["--prefix", "preview", "--prod"], DEVDB), /--prod goes with/));
+  check("export-coach-audio: --prefix preview on the main database is refused", refused(run("export-coach-audio.js", ["--prefix", "preview"], MAINDB), /belongs to the dev database/));
+  check("export-coach-audio: --prefix production --prod on the dev database is refused", refused(run("export-coach-audio.js", ["--prefix", "production", "--prod"], DEVDB), /belongs to the main database/));
+}
+
 // ---------- A3. purge needs a plan ----------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "study1-plan-"));
 const planFile = (over) => { const f = path.join(tmp, `${crypto.randomUUID()}.json`); fs.writeFileSync(f, JSON.stringify({ kind: "withdrawn", db_endpoint: roles.dev, created_at: new Date().toISOString(), sessions: [], ...over })); return f; };
@@ -107,6 +117,61 @@ if (!onTest) {
     const again = await api.executePlan(plan);
     check("running the same plan again purges nothing more", again.done.length === 0 && again.skipped.length === 2);
     check("a plan made for another database is refused by the library", await api.executePlan({ ...plan, db_endpoint: "ep-other" }).then(() => false, (e) => /plan was made for/.test(e.message)));
+
+    // the coach's spoken feedback is research data: an audio plan counts it as kept and never lists its file (nothing is executed here)
+    const V = await H.issue("TSAFE-V", { test: true, modality: "voice" });
+    const [ans] = await sql`INSERT INTO answers (session_id, question_id, attempt, transcript, status, stance, feedback)
+                            VALUES (${V.id}, 'q2', 1, 'x', 'done', 'direct', 'feedback text') RETURNING id`;
+    const coachPath = `test/${V.id}/q2/feedback.mp3`;
+    await sql`INSERT INTO feedback_audio (answer_id, session_id, question_id, text_original, text_tts, rules, pathname, chars, audio_seconds, tts_latency_ms, tts_total_ms, attempts, model_id, voice_id, voice_settings, output_format)
+              VALUES (${ans.id}, ${V.id}, 'q2', 'feedback text', 'feedback text', '{}'::jsonb, ${coachPath}, 13, 1.5, 1, 1, 1, 'm', 'v', '{}'::jsonb, 'mp3_44100_128')`;
+    await sql`INSERT INTO audio_chunks (session_id, question_id, attempt, seq, pathname, bytes, mime) VALUES (${V.id}, 'q2', 1, 0, ${`test/${V.id}/q2/a1/0.webm`}, 100, 'audio/webm')`;
+    const ap = await api.planAudio({ only: [V.id] });
+    check("audio plan: lists the answer audio only, counts the coach audio as kept", ap.sessions.length === 1 && ap.sessions[0].chunks === 1 && ap.sessions[0].coach_audio === 1 && ap.coach_audio_kept === 1);
+    check("audio plan: the coach mp3 file is nowhere in the plan", !JSON.stringify(ap).includes("feedback.mp3") && !JSON.stringify(ap).includes(coachPath));
+    const cli = run("purge-audio.js", ["--dry-run", "--include-test", "--batch", "TEST"], { DATABASE_URL: process.env.DATABASE_URL });
+    check("purge-audio --dry-run prints the coach audio line", cli.code === 0 && /코치 음성 보관: \d+개 \(파기 대상 아님\)/.test(cli.out) && !/feedback\.mp3/.test(cli.out), cli.out.split("\n").find((l) => l.startsWith("코치")) ?? cli.out.slice(0, 100));
+    // a Blob file no row records (a function died between put and insert) is listed in the withdrawn plan; recorded files are not (test store only)
+    if (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) {
+      const { put, del } = await import("@vercel/blob");
+      // export-coach-audio reads both path formats (…/q2/feedback.mp3 of V above, …/q2/{answer_id}/feedback.mp3 of V2) and writes nothing but its folder
+      {
+        const V2 = await H.issue("TSAFE-V2", { test: true, modality: "voice" });
+        const [a2] = await sql`INSERT INTO answers (session_id, question_id, attempt, transcript, status, stance, feedback) VALUES (${V2.id}, 'q2', 1, 'x', 'done', 'direct', 'f2') RETURNING id`;
+        const newPath = `test/${V2.id}/q2/${a2.id}/feedback.mp3`;
+        await sql`INSERT INTO feedback_audio (answer_id, session_id, question_id, text_original, text_tts, rules, pathname, chars, audio_seconds, tts_latency_ms, tts_total_ms, attempts, model_id, voice_id, voice_settings, output_format)
+                  VALUES (${a2.id}, ${V2.id}, 'q2', 'f2', '가나다 2', '{}'::jsonb, ${newPath}, 5, 1.5, 1, 1, 1, 'm', 'v', '{}'::jsonb, 'mp3_44100_128')`;
+        for (const f of [coachPath, newPath]) await put(f, Buffer.from("fake mp3 bytes"), { access: "private", contentType: "audio/mpeg", allowOverwrite: true });
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study1-coach-"));
+        const ex = run("export-coach-audio.js", ["--prefix", "test", "--batch", "TEST", "--include-test", "--out", dir], { DATABASE_URL: process.env.DATABASE_URL });
+        const rows = fs.existsSync(path.join(dir, "manifest.csv")) ? fs.readFileSync(path.join(dir, "manifest.csv"), "utf8").split("\n").filter(Boolean) : [];
+        check("export-coach-audio: downloads rows with the old and the new path format, with the TTS text and a manifest", ex.code === 0 && rows.length === 3
+          && fs.existsSync(path.join(dir, "TSAFE-V__q2.mp3")) && fs.readFileSync(path.join(dir, "TSAFE-V2__q2.tts.txt"), "utf8") === "가나다 2"
+          && !/token|vercel_blob/i.test(ex.out), ex.out.split("\n").slice(-3, -1).join(" | "));
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      const W = await H.issue("TSAFE-W");
+      await sql`UPDATE sessions SET status = 'abandoned', destroy_pending = true WHERE id = ${W.id}`;
+      const [wa] = await sql`INSERT INTO answers (session_id, question_id, attempt, transcript, status, stance) VALUES (${W.id}, 'q2', 1, 'x', 'done', 'direct') RETURNING id`;
+      const recorded = `test/${W.id}/q2/${wa.id}/feedback.mp3`, stray = `test/${W.id}/q2/${wa.id + 1000}/feedback.mp3`;
+      await sql`INSERT INTO feedback_audio (answer_id, session_id, question_id, text_original, text_tts, rules, pathname, chars, audio_seconds, tts_latency_ms, tts_total_ms, attempts, model_id, voice_id, voice_settings, output_format)
+                VALUES (${wa.id}, ${W.id}, 'q2', 't', 't', '{}'::jsonb, ${recorded}, 1, 1, 1, 1, 1, 'm', 'v', '{}'::jsonb, 'mp3_44100_128')`;
+      try {
+        for (const f of [recorded, stray]) await put(f, Buffer.from("not really audio"), { access: "private", contentType: "audio/mpeg", allowOverwrite: true });
+        const wp2 = await api.planWithdrawn({ only: [W.id] });
+        check("withdrawn plan: lists the Blob file no row records, not the recorded one", wp2.unrecorded_checked === true && wp2.sessions.length === 1
+          && wp2.sessions[0].unrecorded_files.length === 1 && wp2.sessions[0].unrecorded_files[0].pathname === stray && wp2.sessions[0].unrecorded_files[0].bytes === 16);
+        check("withdrawn plan: without Blob access it says the files were not checked", await (async () => {
+          const keep = [process.env.BLOB_READ_WRITE_TOKEN, process.env.BLOB_STORE_ID];
+          delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.BLOB_STORE_ID;
+          try { const p = await api.planWithdrawn({ only: [W.id] }); return p.unrecorded_checked === false && p.sessions[0].unrecorded_files === undefined; }
+          finally { [process.env.BLOB_READ_WRITE_TOKEN, process.env.BLOB_STORE_ID] = keep; if (keep[0] === undefined) delete process.env.BLOB_READ_WRITE_TOKEN; if (keep[1] === undefined) delete process.env.BLOB_STORE_ID; }
+        })());
+        check("the audio plan does not look at Blob files at all (nothing about unrecorded files)", !("unrecorded_checked" in await api.planAudio({ only: [W.id] })));
+      } finally { await del([stray]).catch(() => {}); }
+    } else { console.log("SKIP  unrecorded Blob files in the withdrawn plan (needs the test Blob store credentials)"); skipped++; }
+    const wp = await api.planWithdrawn({ only: [V.id] });
+    check("a withdrawn plan lists only destroy_pending sessions (this voice session is not one)", wp.sessions.length === 0);
   } finally {
     await H.cleanup();
   }

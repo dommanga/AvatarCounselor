@@ -74,7 +74,7 @@ const PLANNERS = { audio: planAudio, withdrawn: planWithdrawn };
 // What would qualify now (read-only), for choosing sessions. scope is applied by the plan.
 export async function purgeCandidates({ kind, includeTest = false }) {
   if (!PLANNERS[kind]) throw httpError(400, "파기 종류가 올바르지 않습니다.");
-  const plan = await PLANNERS[kind]({ includeTest });
+  const plan = await PLANNERS[kind]({ includeTest, orphans: false }); // the candidate list does not list Blob files
   const batches = await db()`SELECT id, batch_id FROM sessions WHERE id = ANY(${plan.sessions.map((s) => s.id)}::uuid[])`;
   const batchOf = new Map(batches.map((b) => [b.id, b.batch_id]));
   return { kind, sessions: plan.sessions.map((s) => ({ ...s, batch_id: batchOf.get(s.id) })) };

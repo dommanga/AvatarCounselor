@@ -586,7 +586,7 @@ async function openStt(id) {
 // ===== purge =====
 const purgeState = { cand: [], kind: "audio", plan: null, picked: new Set() };
 const KIND_LABEL = { audio: "원음 파기", withdrawn: "중단자 데이터 파기" };
-const candDetail = (kind, r) => (kind === "audio" ? `조각 ${r.chunks} · ${kb(r.bytes)}` : `${Object.entries(r.deleted).filter(([, n]) => n).map(([t, n]) => `${t} ${n}`).join(" · ") || "행 없음"}`);
+const candDetail = (kind, r) => (kind === "audio" ? `조각 ${r.chunks} · ${kb(r.bytes)}` : `${[...Object.entries(r.deleted).filter(([, n]) => n).map(([t, n]) => `${t} ${n}`), ...(r.unrecorded_files?.length ? [`DB 미기록 파일 ${r.unrecorded_files.length}`] : [])].join(" · ") || "행 없음"}`);
 const scopeMode = () => document.querySelector('input[name="pScope"]:checked').value;
 
 async function loadPurgeCandidates() {
